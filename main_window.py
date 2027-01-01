@@ -16,7 +16,7 @@ from datetime import datetime
 from typing import Dict, List, Optional, Tuple
 
 from PyQt6.QtCore import Qt, QSize
-from PyQt6.QtGui import QColor, QDoubleValidator, QKeyEvent
+from PyQt6.QtGui import QAction, QColor, QDoubleValidator, QKeyEvent, QKeySequence
 from PyQt6.QtWidgets import (
     QAbstractSpinBox,
     QApplication,
@@ -31,6 +31,7 @@ from PyQt6.QtWidgets import (
     QHBoxLayout,
     QHeaderView,
     QInputDialog,
+    QKeySequenceEdit,
     QLabel,
     QLineEdit,
     QListWidget,
@@ -65,6 +66,16 @@ from cad_loader import find_oda_converter, load_floor_plan
 from detectors import detect_doors, detect_rooms
 from wall_detector import detect_drawing_scale, detect_walls_and_outer_envelope, snap_rooms_to_walls
 from symbols import STANDARD_CALLOUT_PRESETS, SYMBOL_CATALOG
+from keybindings import (
+    ACTION_SPECS,
+    ACTION_SPEC_BY_ID,
+    DEFAULT_KEYMAP,
+    find_conflicts,
+    load_keymap,
+    match_action,
+    normalize_key_sequence,
+    save_keymap,
+)
 from stats_placer import (
     _create_auto_ha_panel,
     auto_place_from_quotation,
@@ -414,10 +425,156 @@ class AutoPlacementDialog(QDialog):
             self.txt_stats_xls.setText(p)
 
 
+class KeyMappingDialog(QDialog):
+    """Interactive keyboard shortcuts editor with live conflict detection and JSON persistence."""
+
+    def __init__(self, current_keymap: Dict[str, str], parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Keyboard Shortcuts / Key Mapping")
+        self.resize(740, 560)
+        self._draft: Dict[str, str] = {
+            spec.action_id: normalize_key_sequence(current_keymap.get(spec.action_id, spec.default_key))
+            for spec in ACTION_SPECS
+        }
+        self._edits: Dict[str, QKeySequenceEdit] = {}
+        self._status_items: Dict[str, QTableWidgetItem] = {}
+
+        lay = QVBoxLayout(self)
+        intro = QLabel(
+            "Click a Shortcut cell and press your preferred key combination. "
+            "Conflicts are highlighted in red and must be resolved before saving."
+        )
+        intro.setWordWrap(True)
+        lay.addWidget(intro)
+
+        self.tbl = QTableWidget(len(ACTION_SPECS), 4)
+        self.tbl.setHorizontalHeaderLabels(["Category", "Action", "Shortcut", "Status"])
+        self.tbl.verticalHeader().setVisible(False)
+        self.tbl.setAlternatingRowColors(True)
+        self.tbl.setSelectionMode(QTableWidget.SelectionMode.NoSelection)
+        hdr = self.tbl.horizontalHeader()
+        hdr.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        hdr.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        hdr.setSectionResizeMode(2, QHeaderView.ResizeMode.Fixed)
+        hdr.setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
+        self.tbl.setColumnWidth(2, 210)
+
+        for row, spec in enumerate(ACTION_SPECS):
+            cat_it = QTableWidgetItem(spec.category)
+            cat_it.setFlags(cat_it.flags() & ~Qt.ItemFlag.ItemIsEditable)
+            act_it = QTableWidgetItem(spec.label)
+            act_it.setToolTip(spec.description)
+            act_it.setFlags(act_it.flags() & ~Qt.ItemFlag.ItemIsEditable)
+            st_it = QTableWidgetItem("OK")
+            st_it.setFlags(st_it.flags() & ~Qt.ItemFlag.ItemIsEditable)
+
+            self.tbl.setItem(row, 0, cat_it)
+            self.tbl.setItem(row, 1, act_it)
+            self.tbl.setItem(row, 3, st_it)
+            self._status_items[spec.action_id] = st_it
+
+            cell = QWidget()
+            cl = QHBoxLayout(cell)
+            cl.setContentsMargins(2, 2, 2, 2)
+            cl.setSpacing(4)
+            ed = QKeySequenceEdit()
+            ed.setMaximumSequenceLength(1)
+            seq_val = self._draft[spec.action_id]
+            if seq_val:
+                ed.setKeySequence(QKeySequence(seq_val))
+            ed.keySequenceChanged.connect(lambda qks, aid=spec.action_id: self._on_seq_changed(aid, qks))
+            btn_clr = QPushButton("Clear")
+            btn_clr.setFixedWidth(48)
+            btn_clr.clicked.connect(lambda _c=False, e=ed, aid=spec.action_id: self._clear_binding(aid, e))
+            cl.addWidget(ed, 1)
+            cl.addWidget(btn_clr)
+            self.tbl.setCellWidget(row, 2, cell)
+            self._edits[spec.action_id] = ed
+            self.tbl.setRowHeight(row, 34)
+
+        lay.addWidget(self.tbl, 1)
+
+        self.lbl_conflict = QLabel("")
+        self.lbl_conflict.setStyleSheet("color: #EF4444; font-weight: 700;")
+        self.lbl_conflict.setWordWrap(True)
+        lay.addWidget(self.lbl_conflict)
+
+        btn_row = QHBoxLayout()
+        btn_reset = QPushButton("Reset to Defaults")
+        btn_reset.clicked.connect(self._reset_defaults)
+        btn_row.addWidget(btn_reset)
+        btn_row.addStretch(1)
+
+        self.btn_cancel = QPushButton("Cancel")
+        self.btn_cancel.clicked.connect(self.reject)
+        self.btn_save = QPushButton("Save Shortcuts")
+        self.btn_save.setObjectName("PrimaryBtn")
+        self.btn_save.clicked.connect(self.accept)
+        btn_row.addWidget(self.btn_cancel)
+        btn_row.addWidget(self.btn_save)
+        lay.addLayout(btn_row)
+
+        self._validate_conflicts()
+
+    def _on_seq_changed(self, action_id: str, qks: QKeySequence) -> None:
+        raw = qks.toString(QKeySequence.SequenceFormat.PortableText)
+        self._draft[action_id] = normalize_key_sequence(raw)
+        self._validate_conflicts()
+
+    def _clear_binding(self, action_id: str, edit: QKeySequenceEdit) -> None:
+        edit.clear()
+        self._draft[action_id] = ""
+        self._validate_conflicts()
+
+    def _reset_defaults(self) -> None:
+        for spec in ACTION_SPECS:
+            dkey = DEFAULT_KEYMAP[spec.action_id]
+            self._draft[spec.action_id] = dkey
+            ed = self._edits[spec.action_id]
+            ed.blockSignals(True)
+            ed.setKeySequence(QKeySequence(dkey) if dkey else QKeySequence())
+            ed.blockSignals(False)
+        self._validate_conflicts()
+
+    def _validate_conflicts(self) -> None:
+        conflicts = find_conflicts(self._draft)
+        conflict_map: Dict[str, List[str]] = {}
+        for seq, ids in conflicts.items():
+            for aid in ids:
+                others = [ACTION_SPEC_BY_ID[o].label for o in ids if o != aid]
+                conflict_map[aid] = others
+
+        for spec in ACTION_SPECS:
+            st = self._status_items[spec.action_id]
+            if spec.action_id in conflict_map:
+                st.setText(f"Conflict: {', '.join(conflict_map[spec.action_id])}")
+                st.setForeground(QColor("#EF4444"))
+            elif not self._draft[spec.action_id]:
+                st.setText("Unbound")
+                st.setForeground(QColor("#94A3B8"))
+            else:
+                st.setText("OK")
+                st.setForeground(QColor("#10B981"))
+
+        if conflicts:
+            summary = "; ".join(
+                f"'{seq}' -> {', '.join(ACTION_SPEC_BY_ID[i].label for i in ids)}"
+                for seq, ids in conflicts.items()
+            )
+            self.lbl_conflict.setText(f"Resolve duplicate shortcut(s) before saving: {summary}")
+            self.btn_save.setEnabled(False)
+        else:
+            self.lbl_conflict.setText("")
+            self.btn_save.setEnabled(True)
+
+    def result_keymap(self) -> Dict[str, str]:
+        return dict(self._draft)
+
+
 class ArcCadMapperWindow(QMainWindow):
     def __init__(self, theme: str = "dark"):
         super().__init__()
-        self.setWindowTitle("Arc CAD Automation Mapper v2.3.0")
+        self.setWindowTitle("Arc CAD Automation Mapper v2.4.0")
         self.resize(1620, 940)
 
         self.theme_mode = "dark" if theme.lower() != "light" else "light"
@@ -446,17 +603,128 @@ class ArcCadMapperWindow(QMainWindow):
         self._suppress_notes_sync = False
         self._suppress_size_sync = False
         self._pending_ha_callback = None
+        self.keymap: Dict[str, str] = load_keymap()
+        self._menu_actions: Dict[str, Tuple[QAction, str]] = {}
+        self._toolbar_action_btns: Dict[str, Tuple[QPushButton, str]] = {}
 
+        self._build_menubar()
         self._build_toolbar()
         self._build_main_layout()
         self._build_statusbar()
+        self._refresh_shortcut_labels()
         self.apply_theme(self.theme_mode)
 
         self.add_floor_tab("Ground Floor")
 
     # ------------------------------------------------------------------ UI Setup
+    def _build_menubar(self) -> None:
+        """Build native top menu bar displaying right-aligned dynamic shortcut hints.
+
+        Note: We intentionally display shortcut hints using `label\\tkey` instead of
+        `QAction.setShortcut()` so single-key bindings (like R, B, L, E) never intercept
+        typing inside `QLineEdit` / `QSpinBox` / editable dialogs.
+        """
+        mb = self.menuBar()
+        mb.clear()
+        self._menu_actions.clear()
+
+        def add_act(menu, label: str, slot, action_id: str = "", checkable: bool = False) -> QAction:
+            act = QAction(label, self)
+            act.setCheckable(checkable)
+            if checkable:
+                act.triggered.connect(slot)
+            else:
+                act.triggered.connect(lambda _c=False, fn=slot: fn())
+            menu.addAction(act)
+            if action_id:
+                self._menu_actions[action_id] = (act, label)
+            return act
+
+        # File
+        m_file = mb.addMenu("&File")
+        add_act(m_file, "Load Survey Sheet...", self.on_load_survey)
+        add_act(m_file, "Load Quotation PDF...", self.on_load_quotation)
+        add_act(m_file, "Load Floor Plan (PDF/DXF/DWG)...", self.on_load_floor_plan)
+        m_file.addSeparator()
+        add_act(m_file, "Open Project...", self.on_open_project, action_id="open_project")
+        add_act(m_file, "Save Project...", self.on_save_project, action_id="save_project")
+        m_file.addSeparator()
+        add_act(m_file, "Export Active Floor PDF...", self.on_export_active_pdf, action_id="export_pdf")
+        add_act(m_file, "Export All Floors PDF...", self.on_export_all_pdf)
+        add_act(m_file, "Export All 3D Components (.glb)...", self.on_export_all_glb)
+        m_file.addSeparator()
+        add_act(m_file, "Exit", self.close)
+
+        # Edit
+        m_edit = mb.addMenu("&Edit")
+        add_act(m_edit, "Select Mode", self.on_select_mode, action_id="select_mode")
+        add_act(m_edit, "Rotate Selected (45 deg)", lambda: self.on_rotate_selected(45.0), action_id="rotate_selected")
+        add_act(m_edit, "Rotate Selected Fine (15 deg)", lambda: self.on_rotate_selected(15.0), action_id="rotate_selected_fine")
+        add_act(m_edit, "Enlarge Selected / All Symbols", lambda: self.nudge_symbol_size(1.15), action_id="scale_up")
+        add_act(m_edit, "Shrink Selected / All Symbols", lambda: self.nudge_symbol_size(1.0 / 1.15), action_id="scale_down")
+        add_act(m_edit, "Delete Selected", self.on_delete_selected, action_id="delete_selected")
+        m_edit.addSeparator()
+        add_act(m_edit, "Keyboard Shortcuts / Key Mapping...", self.on_open_key_mapping_dialog)
+
+        # Floor
+        m_floor = mb.addMenu("&Floor")
+        add_act(m_floor, "Add Floor...", self.on_add_floor_dialog)
+        add_act(m_floor, "Rename Active Floor...", self.on_rename_floor)
+        add_act(m_floor, "Delete Active Floor", self.on_delete_floor)
+        m_floor.addSeparator()
+        add_act(m_floor, "Run Detection", self.on_run_detectors, action_id="run_detect")
+        add_act(m_floor, "Draw Room Rectangle", self.on_draw_room_rect_mode, action_id="draw_room_rect")
+        add_act(m_floor, "Draw Room Polyline", self.on_draw_room_poly_mode, action_id="draw_room_poly")
+        add_act(m_floor, "Draw Exclusion Area", self.on_draw_exclusion_mode, action_id="draw_exclusion")
+
+        # Automation
+        m_auto = mb.addMenu("&Automation")
+        add_act(m_auto, "Auto-Place Devices", self.on_auto_place, action_id="auto_place")
+        add_act(m_auto, "Auto-Route Cables", self.on_auto_route_cables, action_id="auto_route")
+        add_act(m_auto, "Auto Callouts", self.on_auto_place_callouts)
+        self.act_follow_routing = add_act(m_auto, "Follow Routing on Drag", self.on_follow_routing_toggled, checkable=True)
+        m_auto.aboutToShow.connect(lambda: self.act_follow_routing.setChecked(self.chk_tb_follow_route.isChecked()))
+
+        # View
+        m_view = mb.addMenu("&View")
+        add_act(m_view, "Fit Plan to View", self.on_fit_view, action_id="fit_view")
+        m_view.addSeparator()
+        self.act_show_rooms = add_act(m_view, "Show Rooms", lambda c: self.chk_show_rooms.setChecked(c), checkable=True)
+        self.act_show_doors = add_act(m_view, "Show Doors", lambda c: self.chk_show_doors.setChecked(c), checkable=True)
+        self.act_show_walls = add_act(m_view, "Show Walls", lambda c: self.chk_show_walls.setChecked(c), checkable=True)
+        self.act_show_outer = add_act(m_view, "Show Outer Wall", lambda c: self.chk_show_outer.setChecked(c), checkable=True)
+        self.act_hide_dims = add_act(m_view, "Hide Dimensions", lambda c: self.chk_hide_dims.setChecked(c), action_id="toggle_hide_dims", checkable=True)
+        m_view.addSeparator()
+        add_act(m_view, "Open 3D White-Wall Preview", self.on_open_3d_preview, action_id="open_3d_view")
+        add_act(m_view, "Open 3D Component Gallery", self.on_open_3d_gallery, action_id="open_3d_gallery")
+        m_view.addSeparator()
+        add_act(m_view, "Toggle Dark / Light Theme", self.on_toggle_theme)
+
+        def _sync_view_checks() -> None:
+            self.act_show_rooms.setChecked(self.chk_show_rooms.isChecked())
+            self.act_show_doors.setChecked(self.chk_show_doors.isChecked())
+            self.act_show_walls.setChecked(self.chk_show_walls.isChecked())
+            self.act_show_outer.setChecked(self.chk_show_outer.isChecked())
+            self.act_hide_dims.setChecked(self.chk_hide_dims.isChecked())
+
+        m_view.aboutToShow.connect(_sync_view_checks)
+
+        # Help
+        m_help = mb.addMenu("&Help")
+        add_act(m_help, "Keyboard Shortcuts / Key Mapping...", self.on_open_key_mapping_dialog)
+        add_act(m_help, "About Arc CAD Automation Mapper", self.on_about_dialog)
+
+    def _refresh_shortcut_labels(self) -> None:
+        """Sync right-aligned menu shortcut hints and toolbar button tooltips with `self.keymap`."""
+        for action_id, (act, base_label) in self._menu_actions.items():
+            seq = normalize_key_sequence(self.keymap.get(action_id, ""))
+            act.setText(f"{base_label}\t{seq}" if seq else base_label)
+        for action_id, (btn, base_tip) in self._toolbar_action_btns.items():
+            seq = normalize_key_sequence(self.keymap.get(action_id, ""))
+            btn.setToolTip(f"{base_tip} ({seq})" if seq else base_tip)
+
     def _build_toolbar(self) -> None:
-        def make_btn(tb: QToolBar, text: str, slot, obj_name: str = "", checkable: bool = False, checked: bool = False, tip: str = "") -> QPushButton:
+        def make_btn(tb: QToolBar, text: str, slot, obj_name: str = "", checkable: bool = False, checked: bool = False, tip: str = "", action_id: str = "") -> QPushButton:
             b = QPushButton(text)
             if obj_name:
                 b.setObjectName(obj_name)
@@ -469,6 +737,8 @@ class ArcCadMapperWindow(QMainWindow):
             else:
                 b.clicked.connect(slot)
             tb.addWidget(b)
+            if action_id:
+                self._toolbar_action_btns[action_id] = (b, tip or text)
             return b
 
         # Row 1: Project Files, Floors & CAD Drawing Tools
@@ -485,15 +755,15 @@ class ArcCadMapperWindow(QMainWindow):
         make_btn(tb_top, "Rename", self.on_rename_floor)
         make_btn(tb_top, "Del Floor", self.on_delete_floor)
         tb_top.addSeparator()
-        make_btn(tb_top, "Detect", self.on_run_detectors, tip="Run Room / Door / Wall Detection (D)")
-        make_btn(tb_top, "Room Rect", self.on_draw_room_rect_mode, obj_name="AccentBtn", tip="Draw Room Rectangle (R)")
-        make_btn(tb_top, "Room Poly", self.on_draw_room_poly_mode, obj_name="AccentBtn", tip="Draw Room Polyline (L)")
-        make_btn(tb_top, "Exclude", self.on_draw_exclusion_mode, obj_name="DangerBtn", tip="Draw Exclusion Area (E)")
+        make_btn(tb_top, "Detect", self.on_run_detectors, tip="Run Room / Door / Wall Detection", action_id="run_detect")
+        make_btn(tb_top, "Room Rect", self.on_draw_room_rect_mode, obj_name="AccentBtn", tip="Draw Room Rectangle", action_id="draw_room_rect")
+        make_btn(tb_top, "Room Poly", self.on_draw_room_poly_mode, obj_name="AccentBtn", tip="Draw Room Polyline", action_id="draw_room_poly")
+        make_btn(tb_top, "Exclude", self.on_draw_exclusion_mode, obj_name="DangerBtn", tip="Draw Exclusion Area", action_id="draw_exclusion")
         self.btn_tb_rooms = make_btn(tb_top, "Rooms", self.on_tb_rooms_toggled, checkable=True, checked=True)
         self.btn_tb_doors = make_btn(tb_top, "Doors", self.on_tb_doors_toggled, checkable=True, checked=True)
         self.btn_tb_walls = make_btn(tb_top, "Walls", self.on_tb_walls_toggled, checkable=True, checked=True)
         self.btn_tb_outer = make_btn(tb_top, "Outer Wall", self.on_tb_outer_toggled, checkable=True, checked=True)
-        self.btn_tb_hide_dims = make_btn(tb_top, "Hide Dims", self.on_tb_hide_dims_toggled, checkable=True, checked=False, tip="Toggle CAD Dimension Visibility (H)")
+        self.btn_tb_hide_dims = make_btn(tb_top, "Hide Dims", self.on_tb_hide_dims_toggled, checkable=True, checked=False, tip="Toggle CAD Dimension Visibility", action_id="toggle_hide_dims")
 
         # Explicit row break so zero buttons ever collapse into '...' overflow menu
         self.addToolBarBreak(Qt.ToolBarArea.TopToolBarArea)
@@ -504,8 +774,8 @@ class ArcCadMapperWindow(QMainWindow):
         tb_bot.setIconSize(QSize(16, 16))
         self.addToolBar(Qt.ToolBarArea.TopToolBarArea, tb_bot)
 
-        make_btn(tb_bot, "Auto-Place", self.on_auto_place, obj_name="PrimaryBtn")
-        make_btn(tb_bot, "Auto-Route", self.on_auto_route_cables)
+        make_btn(tb_bot, "Auto-Place", self.on_auto_place, obj_name="PrimaryBtn", tip="Auto-Place Devices", action_id="auto_place")
+        make_btn(tb_bot, "Auto-Route", self.on_auto_route_cables, tip="Auto-Route Cables", action_id="auto_route")
         make_btn(tb_bot, "Auto Callouts", self.on_auto_place_callouts)
         self.chk_tb_follow_route = QCheckBox("Follow Routing")
         self.chk_tb_follow_route.setChecked(True)
@@ -515,7 +785,7 @@ class ArcCadMapperWindow(QMainWindow):
         tb_bot.addSeparator()
 
         tb_bot.addWidget(QLabel(" Size: "))
-        make_btn(tb_bot, "-", lambda: self.nudge_symbol_size(0.80), tip="Shrink Selected or All Symbols (-)")
+        make_btn(tb_bot, "-", lambda: self.nudge_symbol_size(0.80), tip="Shrink Selected or All Symbols", action_id="scale_down")
         self.txt_tb_sym_size = QLineEdit("18.0")
         self.txt_tb_sym_size.setFixedWidth(56)
         self.txt_tb_sym_size.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -523,21 +793,21 @@ class ArcCadMapperWindow(QMainWindow):
         self.txt_tb_sym_size.setToolTip("Type exact item size in CAD units and press Enter")
         self.txt_tb_sym_size.editingFinished.connect(lambda: self._apply_floor_size_text(self.txt_tb_sym_size.text()))
         tb_bot.addWidget(self.txt_tb_sym_size)
-        make_btn(tb_bot, "+", lambda: self.nudge_symbol_size(1.25), tip="Enlarge Selected or All Symbols (+)")
+        make_btn(tb_bot, "+", lambda: self.nudge_symbol_size(1.25), tip="Enlarge Selected or All Symbols", action_id="scale_up")
 
-        make_btn(tb_bot, "Select", self.on_select_mode, tip="Select Mode (V / Esc)")
-        make_btn(tb_bot, "Fit", self.on_fit_view, tip="Fit Floor Plan to View (F)")
+        make_btn(tb_bot, "Select", self.on_select_mode, tip="Select Mode", action_id="select_mode")
+        make_btn(tb_bot, "Fit", self.on_fit_view, tip="Fit Floor Plan to View", action_id="fit_view")
         tb_bot.addSeparator()
-        make_btn(tb_bot, "Save", self.on_save_project, tip="Save Project (Ctrl+S)")
-        make_btn(tb_bot, "Open", self.on_open_project, tip="Open Project (Ctrl+O)")
+        make_btn(tb_bot, "Save", self.on_save_project, tip="Save Project", action_id="save_project")
+        make_btn(tb_bot, "Open", self.on_open_project, tip="Open Project", action_id="open_project")
         self.cmb_page_size = QComboBox()
         self.cmb_page_size.addItems(["A3", "A4"])
         self.cmb_page_size.setFixedWidth(48)
         tb_bot.addWidget(self.cmb_page_size)
-        make_btn(tb_bot, "Export PDF", self.on_export_active_pdf, obj_name="PrimaryBtn", tip="Export Active Floor PDF (Ctrl+E)")
+        make_btn(tb_bot, "Export PDF", self.on_export_active_pdf, obj_name="PrimaryBtn", tip="Export Active Floor PDF", action_id="export_pdf")
         make_btn(tb_bot, "All PDF", self.on_export_all_pdf)
-        make_btn(tb_bot, "3D View", self.on_open_3d_preview, obj_name="AccentBtn", tip="Open Interactive 3D White-Wall Preview (3)")
-        make_btn(tb_bot, "3D Gallery", self.on_open_3d_gallery, tip="Inspect all 3D smart-home component shapes on an interactive turntable")
+        make_btn(tb_bot, "3D View", self.on_open_3d_preview, obj_name="AccentBtn", tip="Open Interactive 3D White-Wall Preview", action_id="open_3d_view")
+        make_btn(tb_bot, "3D Gallery", self.on_open_3d_gallery, tip="Open 3D Component Gallery", action_id="open_3d_gallery")
         self.btn_theme = make_btn(tb_bot, "Light", self.on_toggle_theme)
 
     def _build_main_layout(self) -> None:
@@ -1067,6 +1337,7 @@ class ArcCadMapperWindow(QMainWindow):
         view.follow_routing_on_drag = self.chk_follow_route.isChecked()
         view.auto_reorder_on_drag = self.chk_auto_reorder.isChecked()
         view.room_name_suggestions_provider = self._survey_room_suggestions
+        view.key_event_handler = self._dispatch_key_event
         view.apply_canvas_theme(self.theme_mode == "dark")
         view.hide_dimensions = self.chk_hide_dims.isChecked()
         view.state_changed.connect(self.on_canvas_state_changed)
@@ -2307,7 +2578,7 @@ class ArcCadMapperWindow(QMainWindow):
         if not path:
             return
         payload = {
-            "version": "2.3.0",
+            "version": "2.4.0",
             "metadata": self.meta.__dict__,
             "quote_items": [q.to_dict() for q in self.quote_items],
             "survey_data": self.survey_data.to_dict() if self.survey_data else None,
@@ -2453,6 +2724,54 @@ class ArcCadMapperWindow(QMainWindow):
         except Exception as exc:
             QMessageBox.critical(self, "3D Gallery Error", str(exc))
 
+    def on_export_all_glb(self) -> None:
+        """Export all 41 3D smart-home component shapes as standalone glTF 2.0 (.glb) assets."""
+        from components_3d import export_all_components_glb
+
+        out_dir = QFileDialog.getExistingDirectory(self, "Select Output Folder for .glb 3D Assets")
+        if not out_dir:
+            return
+        try:
+            paths = export_all_components_glb(out_dir)
+            QMessageBox.information(
+                self,
+                "3D Assets Exported",
+                f"Exported {len(paths)} glTF 2.0 (.glb) component models to:\n{out_dir}",
+            )
+            self.lbl_status.setText(f"Exported {len(paths)} .glb models to {out_dir}.")
+        except Exception as exc:
+            QMessageBox.critical(self, "glTF Export Error", str(exc))
+
+    def on_rotate_selected(self, step_deg: float = 45.0) -> None:
+        view = self.active_view()
+        if view and view.rotate_selected_items(step_deg):
+            self.lbl_status.setText(f"Rotated selected item(s) by {step_deg:.0f} deg.")
+
+    def on_delete_selected(self) -> None:
+        view = self.active_view()
+        if view:
+            view.delete_selected()
+
+    def on_open_key_mapping_dialog(self) -> None:
+        dlg = KeyMappingDialog(self.keymap, parent=self)
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            self.keymap = dlg.result_keymap()
+            saved_path = save_keymap(self.keymap)
+            self._refresh_shortcut_labels()
+            self.lbl_status.setText(f"Saved custom keyboard shortcuts to {saved_path}.")
+
+    def on_about_dialog(self) -> None:
+        QMessageBox.information(
+            self,
+            "About Arc CAD Automation Mapper",
+            "Arc CAD Automation Mapper v2.4.0\n"
+            "ArcRobotics Smart-Home & KNX CAD Automation Pipeline\n\n"
+            "Supports Quotation PDFs, Survey Sheets, PDF/DXF/DWG floor plans,\n"
+            "vector A3/A4 PDF export, 3D white-wall preview, 3D Component Gallery,\n"
+            "glTF 2.0 (.glb) export, and customizable keyboard shortcuts.\n\n"
+            "Customize shortcuts anytime via Edit -> Keyboard Shortcuts / Key Mapping...",
+        )
+
     def _is_text_input_focused(self) -> bool:
         fw = QApplication.focusWidget()
         if isinstance(fw, (QLineEdit, QTextEdit, QAbstractSpinBox)):
@@ -2461,57 +2780,115 @@ class ArcCadMapperWindow(QMainWindow):
             return True
         return False
 
-    def keyPressEvent(self, event: QKeyEvent) -> None:
-        if self._is_text_input_focused():
-            super().keyPressEvent(event)
-            return
+    def _event_to_key_sequence(self, event: QKeyEvent) -> str:
         key = event.key()
+        if key in (
+            Qt.Key.Key_unknown,
+            Qt.Key.Key_Control,
+            Qt.Key.Key_Shift,
+            Qt.Key.Key_Alt,
+            Qt.Key.Key_Meta,
+        ):
+            return ""
         mods = event.modifiers()
         ctrl = bool(mods & Qt.KeyboardModifier.ControlModifier)
         alt = bool(mods & Qt.KeyboardModifier.AltModifier)
         shift = bool(mods & Qt.KeyboardModifier.ShiftModifier)
+        meta = bool(mods & Qt.KeyboardModifier.MetaModifier)
 
-        if ctrl and not alt:
-            if key == Qt.Key.Key_S:
-                self.on_save_project()
-                return
-            if key == Qt.Key.Key_O:
-                self.on_open_project()
-                return
-            if key == Qt.Key.Key_E:
-                self.on_export_active_pdf()
-                return
-        if not ctrl and not alt:
-            if key == Qt.Key.Key_R and not shift:
-                self.on_draw_room_rect_mode()
-                return
-            if key == Qt.Key.Key_L and not shift:
-                self.on_draw_room_poly_mode()
-                return
-            if key == Qt.Key.Key_E and not shift:
-                self.on_draw_exclusion_mode()
-                return
-            if key in (Qt.Key.Key_V, Qt.Key.Key_Escape):
-                self.on_select_mode()
-                return
-            if key == Qt.Key.Key_F and not shift:
-                self.on_fit_view()
-                return
-            if key == Qt.Key.Key_H and not shift:
-                self.btn_tb_hide_dims.toggle()
-                return
-            if key == Qt.Key.Key_D and not shift:
-                self.on_run_detectors()
-                return
-            if key == Qt.Key.Key_3 and not shift:
-                self.on_open_3d_preview()
-                return
-            if key in (Qt.Key.Key_Plus, Qt.Key.Key_Equal, Qt.Key.Key_BracketRight):
-                self.nudge_symbol_size(1.15)
-                return
-            if key in (Qt.Key.Key_Minus, Qt.Key.Key_Underscore, Qt.Key.Key_BracketLeft):
-                self.nudge_symbol_size(1.0 / 1.15)
-                return
+        special = {
+            Qt.Key.Key_Delete: "Del",
+            Qt.Key.Key_Backspace: "Backspace",
+            Qt.Key.Key_Escape: "Esc",
+            Qt.Key.Key_Return: "Enter",
+            Qt.Key.Key_Enter: "Enter",
+            Qt.Key.Key_Plus: "+",
+            Qt.Key.Key_Minus: "-",
+            Qt.Key.Key_Equal: "=",
+            Qt.Key.Key_Underscore: "_",
+            Qt.Key.Key_BracketLeft: "[",
+            Qt.Key.Key_BracketRight: "]",
+        }
+        if key in special:
+            key_str = special[key]
+            # Avoid Shift++ / Shift+_ since '+' and '_' are already shifted symbols on US keyboards
+            if key_str in ("+", "_", "=", "-", "[", "]") and not ctrl and not alt and not meta:
+                return normalize_key_sequence(key_str)
+        else:
+            key_str = QKeySequence(key).toString(QKeySequence.SequenceFormat.PortableText)
+        if not key_str:
+            return ""
+
+        parts: List[str] = []
+        if ctrl:
+            parts.append("Ctrl")
+        if alt:
+            parts.append("Alt")
+        if shift:
+            parts.append("Shift")
+        if meta:
+            parts.append("Meta")
+        parts.append(key_str)
+        return normalize_key_sequence("+".join(parts))
+
+    def _execute_action(self, action_id: str) -> bool:
+        if action_id == "draw_room_rect":
+            self.on_draw_room_rect_mode()
+        elif action_id == "draw_room_poly":
+            self.on_draw_room_poly_mode()
+        elif action_id == "draw_exclusion":
+            self.on_draw_exclusion_mode()
+        elif action_id == "select_mode":
+            self.on_select_mode()
+        elif action_id == "rotate_selected":
+            self.on_rotate_selected(45.0)
+        elif action_id == "rotate_selected_fine":
+            self.on_rotate_selected(15.0)
+        elif action_id == "scale_up":
+            self.nudge_symbol_size(1.15)
+        elif action_id == "scale_down":
+            self.nudge_symbol_size(1.0 / 1.15)
+        elif action_id == "delete_selected":
+            self.on_delete_selected()
+        elif action_id == "fit_view":
+            self.on_fit_view()
+        elif action_id == "toggle_hide_dims":
+            self.btn_tb_hide_dims.toggle()
+        elif action_id == "run_detect":
+            self.on_run_detectors()
+        elif action_id == "open_3d_view":
+            self.on_open_3d_preview()
+        elif action_id == "open_3d_gallery":
+            self.on_open_3d_gallery()
+        elif action_id == "auto_place":
+            self.on_auto_place()
+        elif action_id == "auto_route":
+            self.on_auto_route_cables()
+        elif action_id == "save_project":
+            self.on_save_project()
+        elif action_id == "open_project":
+            self.on_open_project()
+        elif action_id == "export_pdf":
+            self.on_export_active_pdf()
+        else:
+            return False
+        return True
+
+    def _dispatch_key_event(self, event: QKeyEvent) -> bool:
+        if self._is_text_input_focused():
+            return False
+        if event.key() == Qt.Key.Key_Escape:
+            self.on_select_mode()
+            return True
+        seq = self._event_to_key_sequence(event)
+        action_id = match_action(self.keymap, seq)
+        if action_id:
+            return self._execute_action(action_id)
+        return False
+
+    def keyPressEvent(self, event: QKeyEvent) -> None:
+        if self._dispatch_key_event(event):
+            return
         super().keyPressEvent(event)
 
 

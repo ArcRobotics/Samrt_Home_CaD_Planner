@@ -609,6 +609,7 @@ class FloorCanvasView(QGraphicsView):
         self.assets_dir: str = ""
         self.prefer_assets: bool = True
         self.room_name_suggestions_provider: Optional[Callable[[], List[str]]] = None
+        self.key_event_handler: Optional[Callable[[QKeyEvent], bool]] = None
 
         self._panning = False
         self._pan_start = QPointF()
@@ -1626,6 +1627,21 @@ class FloorCanvasView(QGraphicsView):
 
         super().mouseReleaseEvent(event)
 
+    def rotate_selected_items(self, step_deg: float = 45.0) -> bool:
+        """Rotate all currently selected devices or callouts by `step_deg` degrees."""
+        rotated_any = False
+        for item in self.scene_obj.selectedItems():
+            if isinstance(item, DeviceGraphicsItem):
+                item.device.rotation = (item.device.rotation + step_deg) % 360.0
+                item.setRotation(-item.device.rotation)
+                rotated_any = True
+            elif isinstance(item, CalloutGraphicsItem):
+                item.rotate_by(step_deg)
+                rotated_any = True
+        if rotated_any:
+            self.state_changed.emit()
+        return rotated_any
+
     def keyPressEvent(self, event: QKeyEvent) -> None:
         key = event.key()
         if key == Qt.Key.Key_Escape:
@@ -1642,42 +1658,18 @@ class FloorCanvasView(QGraphicsView):
             self._room_poly_pts.pop()
             self._refresh_temp_room_poly()
             return
+        if self.key_event_handler is not None:
+            if self.key_event_handler(event):
+                return
+            super().keyPressEvent(event)
+            return
+        # Standalone fallback when canvas is used without ArcCadMapperWindow
         if key == Qt.Key.Key_F:
             self.fit_plan()
             return
-        if key == Qt.Key.Key_V and not (event.modifiers() & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.AltModifier)):
-            self.set_mode_select()
-            return
-        if key == Qt.Key.Key_E and not (event.modifiers() & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.AltModifier)):
-            self.set_mode_draw_exclusion()
-            return
-        if key == Qt.Key.Key_L and not (event.modifiers() & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.AltModifier)):
-            self.set_mode_draw_room_poly()
-            return
-        if key in (Qt.Key.Key_BracketRight, Qt.Key.Key_Plus, Qt.Key.Key_Equal):
-            if not self.scale_selected_items(1.15):
-                self.scale_all_requested.emit(1.15)
-            return
-        if key in (Qt.Key.Key_BracketLeft, Qt.Key.Key_Minus, Qt.Key.Key_Underscore):
-            if not self.scale_selected_items(1.0 / 1.15):
-                self.scale_all_requested.emit(1.0 / 1.15)
-            return
-        if key == Qt.Key.Key_R and not (event.modifiers() & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.AltModifier | Qt.KeyboardModifier.ShiftModifier)):
-            self.set_mode_draw_room_rect()
-            return
-        if key == Qt.Key.Key_T or (key == Qt.Key.Key_R and (event.modifiers() & Qt.KeyboardModifier.ShiftModifier)):
+        if key == Qt.Key.Key_R:
             step = 15.0 if (event.modifiers() & Qt.KeyboardModifier.ShiftModifier) else 45.0
-            rotated_any = False
-            for item in self.scene_obj.selectedItems():
-                if isinstance(item, DeviceGraphicsItem):
-                    item.device.rotation = (item.device.rotation + step) % 360.0
-                    item.setRotation(-item.device.rotation)
-                    rotated_any = True
-                elif isinstance(item, CalloutGraphicsItem):
-                    item.rotate_by(step)
-                    rotated_any = True
-            if rotated_any:
-                self.state_changed.emit()
+            self.rotate_selected_items(step)
             return
         if key in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace):
             self.delete_selected()

@@ -263,4 +263,47 @@ QScrollBar::handle:vertical:hover {{
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{
     height: 0px;
 }}
+QMenuBar {{
+    background-color: {t["bg_surface"]};
+    color: {t["text_primary"]};
+    border-bottom: 1px solid {t["border_default"]};
+    padding: 2px 6px;
+}}
+QMenuBar::item {{
+    background-color: transparent;
+    padding: 4px 9px;
+    border-radius: 4px;
+    font-weight: 600;
+}}
+QMenuBar::item:selected {{
+    background-color: {t["bg_card"]};
+    color: {accent_text};
+}}
+QMenu {{
+    background-color: {t["bg_surface"]};
+    color: {t["text_primary"]};
+    border: 1px solid {t["border_default"]};
+    border-radius: 6px;
+    padding: 4px;
+}}
+QMenu::item {{
+    padding: 6px 24px 6px 12px;
+    border-radius: 4px;
+}}
+QMenu::item:selected {{
+    background-color: {t["accent_yellow"]};
+    color: {t["text_on_yellow"]};
+}}
+QMenu::separator {{
+    height: 1px;
+    background-color: {t["border_default"]};
+    margin: 4px 8px;
+}}
+QKeySequenceEdit {{
+    background-color: {t["bg_subcard"]};
+    color: {t["text_primary"]};
+    border: 1px solid {t["border_default"]};
+    border-radius: 4px;
+    padding: 3px 6px;
+}}
 """

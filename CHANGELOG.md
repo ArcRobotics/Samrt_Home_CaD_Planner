@@ -2,6 +2,18 @@
 
 All notable changes to the **Arc CAD Automation Mapper** (formerly NexGen CAD Automation Mapper) PyQt6 plugin are documented in this file.
 
+## [2.4.0] - 2027-01-01
+### Added
+- **Pure-Data Key Mapping Engine (`keybindings.py`):** Added zero-PyQt6 configurable shortcut catalog (`ACTION_SPECS`, 19 conflict-free actions across 4 categories), canonical sequence normalization (`normalize_key_sequence()`), conflict detection (`find_conflicts()`), alias matching (`match_action()`), and per-user JSON persistence (`~/.arc_cad_mapper_keys.json`).
+- **Keyboard Shortcuts / Key Mapping Dialog (`main_window.py`):** Added interactive `KeyMappingDialog` (`Edit -> Keyboard Shortcuts / Key Mapping...`) with a 4-column table, `QKeySequenceEdit` capture controls, per-row `Clear`, live red conflict highlighting that disables `Save Shortcuts`, `Reset to Defaults`, and `Cancel`.
+- **Native 6-Menu `QMenuBar` (`main_window.py`):** Added `File`, `Edit`, `Floor`, `Automation`, `View`, and `Help` menus, including `Export All 3D Components (.glb)...` (`on_export_all_glb()`), `About` (`on_about_dialog()`), and `aboutToShow` synchronization for checkable actions (`Follow Routing`, `Rooms`, `Doors`, `Walls`, `Outer Wall`, `Hide Dimensions`). Shortcut hints render as tab-aligned text without `QAction.setShortcut()` so single-key shortcuts never intercept typing inside text inputs.
+- **Menu & Key-Capture Theme Rules (`theme.py`):** Styled `QMenuBar`, `QMenu`, `QMenu::separator`, and `QKeySequenceEdit` for both Dark and Light themes.
+- **Self-Contained v2.4.0 Test Suite (`tests/test_ci_v24.py`):** Validates conflict-free defaults (`R`/`Shift+R` rotate, `B` room rect), normalization/conflict detection/JSON persistence, custom remapping and alias matching, Dark/Light menu theme rules, and `main_window.py` AST symbols.
+
+### Changed
+- **Default Shortcut Layout (`keybindings.py`, `canvas_widget.py`, `main_window.py`):** Restored `R` (`rotate_selected`, 45 deg) and `Shift+R` (`rotate_selected_fine`, 15 deg) and moved `draw_room_rect` to `B`. Extracted `FloorCanvasView.rotate_selected_items()` and routed canvas key handling through `key_event_handler` (`ArcCadMapperWindow._dispatch_key_event()`) with dynamic toolbar tooltip updates via `_refresh_shortcut_labels()`.
+- **Zero-PyQt6 Invariant (`tests/test_golden_samples.py`):** Added `keybindings.py` to the AST zero-PyQt6 core isolation check and bumped expected version to `2.4.0`.
+
 ## [2.3.0] - 2027-01-01
 ### Added
 - **3D Panning (`preview_3d.py`):** Added full panning in both **Three.js WebGL** (`screenSpacePanning = true`, Right-click pan always active, `Orbit`/`Pan` HUD toggle, Arrow/WASD keys) and the **Offline Canvas 3D** fallback (Right/Middle/Shift-drag, HUD `Pan` mode, Arrow/WASD keys), with context menus suppressed cleanly.

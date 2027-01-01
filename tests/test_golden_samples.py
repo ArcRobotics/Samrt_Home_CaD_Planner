@@ -41,6 +41,7 @@ def test_core_modules_have_no_qt_imports():
         "auto_router.py",
         "components_3d.py",
         "preview_3d.py",
+        "keybindings.py",
     ]
     for fname in core_files:
         src = open(os.path.join(ROOT_DIR, fname), "r", encoding="utf-8").read()
@@ -58,7 +59,7 @@ def test_theme_and_version_branding():
     from models import ProjectMetadata
     from theme import build_stylesheet, get_theme
 
-    assert pkg.__version__ == "2.3.0"
+    assert pkg.__version__ == "2.4.0"
     assert pkg.__brand__ == "Arc"
     assert ProjectMetadata().company_name == "Arc"
     dark_qss = build_stylesheet(get_theme("dark"))

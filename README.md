@@ -45,7 +45,7 @@ The codebase maintains a strict zero-PyQt6 boundary across all core, perception,
 
 | Layer | Modules | Role |
 | :--- | :--- | :--- |
-| Data & Catalog | `models.py`, `symbols.py`, `components_3d.py` | Pure-data schemas, 41 2D symbols, 41 3D shapes, glTF 2.0 `.glb` exporter |
+| Data & Catalog | `models.py`, `symbols.py`, `components_3d.py`, `keybindings.py` | Pure-data schemas, 41 2D symbols, 41 3D shapes, glTF 2.0 `.glb` exporter, configurable keymap |
 | Ingestion & Perception | `cad_loader.py`, `detectors.py`, `wall_detector.py`, `ocr_adapter.py` | PDF/DXF vector parsing, bulge arc recovery, doors, walls, envelope, scale, OCR |
 | Parsers | `quote_parser.py`, `survey_parser.py` | Multi-unit quotation and survey sheet extraction |
 | Engines | `survey_placer.py`, `stats_placer.py`, `auto_router.py`, `preview_3d.py` | Placement, orthogonal routing, 3D white-wall and gallery HTML generation |
@@ -115,19 +115,26 @@ Rendering uses **Three.js WebGL** (with PBR materials, soft shadows, and procedu
 
 ## Keyboard Shortcuts
 
-| Shortcut | Action |
+Shortcuts are fully customizable via **`Edit -> Keyboard Shortcuts / Key Mapping...`** and saved automatically to `~/.arc_cad_mapper_keys.json` with live conflict detection.
+
+| Default Shortcut | Action |
 | :--- | :--- |
-| `R` | Draw Room Rectangle |
+| `B` | Draw Room Rectangle |
 | `L` | Draw Room Polyline |
 | `E` | Draw Exclusion Area |
 | `V` or `Esc` | Select Mode |
-| `F` | Fit Floor Plan to View |
-| `T` or `Shift+R` | Rotate Selected Devices / Callouts |
+| `R` | Rotate Selected (45 deg) |
+| `Shift+R` | Rotate Selected Fine (15 deg) |
 | `+` / `=` / `]` | Enlarge Selected Symbols (or All Symbols if none selected) |
 | `-` / `_` / `[` | Shrink Selected Symbols (or All Symbols if none selected) |
+| `Del` / `Backspace` | Delete Selected |
+| `F` | Fit Floor Plan to View |
 | `H` | Toggle Dimension Visibility |
 | `D` | Run Room / Door / Wall Detection |
 | `3` | Open 3D White-Wall Preview |
+| `4` | Open 3D Component Gallery |
+| `Ctrl+P` | Auto-Place Devices |
+| `Ctrl+R` | Auto-Route Cables |
 | `Ctrl+S` | Save Project |
 | `Ctrl+O` | Open Project |
 | `Ctrl+E` | Export Active Floor PDF |
