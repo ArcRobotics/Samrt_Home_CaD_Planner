@@ -2,6 +2,30 @@
 
 All notable changes to the **Arc CAD Automation Mapper** (formerly NexGen CAD Automation Mapper) PyQt6 plugin are documented in this file.
 
+## [2.2.0] - 2027-01-01
+### Added
+- **Pure-Data 3D Component Shape Library & glTF 2.0 Exporter (`components_3d.py`):**
+  - Added multi-part real-scale 3D hardware specifications (`Part3D`, `Component3DSpec`, `COMPONENT_3D_CATALOG`) covering all **41 symbols** in `SYMBOL_CATALOG`, matching provided client reference photos and researched manufacturer dimensions (Akubela HyPanel 4"/Pro/Ultra touch screens with amber chin under-glow, Panasonic MultiS LCD & 2G/4G keypads, exterior anthracite roller shutter, motorized curtain track with side motor/socket & pleated sheer, smoke detector with red LED pill, recessed ceiling presence/PIR sensors with Fresnel dome, Hikvision dome & bullet cameras, Akuvox E12S-2 intercom, Q Acoustics Qi65CB ceiling speakers, 2W160-15 brass solenoid valves, HA panel, 19" network rack, smart mortise lock, and more).
+  - Added pure-Python standard **glTF 2.0 binary (`.glb`)** exporter (`export_component_glb()`, `export_all_components_glb()`) with baked Euler XYZ transforms, PBR metallic/roughness/emissive materials, exact `min`/`max` accessor bounds, and 4-byte aligned chunks — zero extra dependencies.
+  - Added `find_custom_glb_overrides()` to discover optional custom `.glb` overrides under `assets/models_3d/<symbol_key>.glb`.
+- **Upgraded 3D Viewer & Standalone 3D Component Gallery (`preview_3d.py`, `main_window.py`):**
+  - Added wall-snapping & outward-room-normal `yaw` orientation (`_compute_device_placement()`) so wall, window, and panel devices mount flush onto detected walls facing into the room.
+  - Added shared procedural `CanvasTexture` generator for crisp Three.js screen, keypad, LCD (`24.0 C`), smoke/speaker grille, intercom, rack, HA panel, and smart lock front faces.
+  - Added **Device Scale** slider (`1.0x–3.0x` anchored at mount origin), click-to-select Raycaster with Arc Orange highlight halo, and bottom-right **Inspector Card** (model, symbol, mount, `W × H × D mm`, room, height, **Focus Close-Up**, **Open in Gallery**).
+  - Added top-center Dual Mode Switcher (**`Floor Plan 3D`** | **`3D Component Gallery`**) with category filter pills, turntable plinth, millimeter dimension readouts, and auto-rotate toggle.
+  - Upgraded the zero-dependency **Offline Canvas 3D** fallback to render oriented multi-part 3D hardware shapes on both the floor plan and the gallery turntable.
+  - Added **`3D Gallery`** toolbar button (`on_open_3d_gallery()`) and `export_3d_gallery_html()`.
+- **Clean Repository Documentation (`README.md`):**
+  - Added `README.md` with flat Shields.io badges (release version, CI build status, Python versions, PyQt6, Three.js / glTF 2.0, last commit) and plain technical documentation with zero emojis or AI icons.
+- **Self-Contained v2.2.0 Test Suite (`tests/test_ci_v22.py`):**
+  - Validates 41/41 symbol coverage, glTF 2.0 `.glb` binary structural integrity across 10 representative components, wall-snapping + outward normals + dual-mode HTML export, and `README.md` badge presence with zero Unicode emojis.
+
+### Changed
+- **Zero-PyQt6 Invariant (`tests/test_golden_samples.py`):**
+  - Added `components_3d.py` to AST zero-PyQt6 core isolation check and bumped expected version to `2.2.0`.
+- **Template Hardening (`preview_3d.py`):**
+  - Replaced fragile f-string brace escaping with explicit placeholder substitution in `_render_viewer_html()`.
+
 ## [2.1.0] - 2027-01-01
 ### Added
 - **3D White-Wall Extrusion Preview (`preview_3d.py`, `main_window.py`):**

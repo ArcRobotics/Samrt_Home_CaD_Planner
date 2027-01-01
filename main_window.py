@@ -415,7 +415,7 @@ class AutoPlacementDialog(QDialog):
 class ArcCadMapperWindow(QMainWindow):
     def __init__(self, theme: str = "dark"):
         super().__init__()
-        self.setWindowTitle("Arc CAD Automation Mapper v2.1.0")
+        self.setWindowTitle("Arc CAD Automation Mapper v2.2.0")
         self.resize(1620, 940)
 
         self.theme_mode = "dark" if theme.lower() != "light" else "light"
@@ -524,6 +524,8 @@ class ArcCadMapperWindow(QMainWindow):
         add_btn("Export PDF", self.on_export_active_pdf, obj_name="PrimaryBtn")
         add_btn("All PDF", self.on_export_all_pdf)
         add_btn("3D View", self.on_open_3d_preview, obj_name="AccentBtn")
+        btn_gal = add_btn("3D Gallery", self.on_open_3d_gallery)
+        btn_gal.setToolTip("Inspect all 3D smart-home component shapes on an interactive turntable")
         self.btn_theme = add_btn("Light", self.on_toggle_theme)
 
     def _build_main_layout(self) -> None:
@@ -2292,7 +2294,7 @@ class ArcCadMapperWindow(QMainWindow):
         if not path:
             return
         payload = {
-            "version": "2.1.0",
+            "version": "2.2.0",
             "metadata": self.meta.__dict__,
             "quote_items": [q.to_dict() for q in self.quote_items],
             "survey_data": self.survey_data.to_dict() if self.survey_data else None,
@@ -2418,6 +2420,25 @@ class ArcCadMapperWindow(QMainWindow):
             )
         except Exception as exc:
             QMessageBox.critical(self, "3D Preview Error", str(exc))
+
+    def on_open_3d_gallery(self) -> None:
+        """Export the standalone 3D Component Gallery HTML showroom and open it in the browser."""
+        import tempfile
+        import webbrowser
+        from pathlib import Path
+        from preview_3d import export_3d_gallery_html
+
+        out_path = os.path.join(tempfile.gettempdir(), "Arc_3D_Component_Gallery.html")
+        try:
+            export_3d_gallery_html(
+                out_path,
+                project_name=self.meta.project_name or "Arc",
+                theme_mode=self.theme_mode,
+            )
+            webbrowser.open(Path(out_path).as_uri())
+            self.lbl_status.setText(f"Opened 3D Component Gallery: {out_path}")
+        except Exception as exc:
+            QMessageBox.critical(self, "3D Gallery Error", str(exc))
 
 
 # Backwards-compatibility alias
