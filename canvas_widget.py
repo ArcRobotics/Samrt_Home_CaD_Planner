@@ -340,7 +340,7 @@ class DeviceGraphicsItem(QGraphicsItem):
             painter.drawArc(QRectF(-half * 0.6, -half * 0.6, size * 0.6, size * 0.6), 35 * 16, 110 * 16)
             painter.setPen(stroke)
             painter.drawText(target, Qt.AlignmentFlag.AlignCenter, "AP")
-        elif shape == "valve":
+        elif shape in ("valve", "water_valve"):
             bowtie = QPolygonF([
                 QPointF(-half, -half * 0.65),
                 QPointF(-half, half * 0.65),
@@ -349,7 +349,36 @@ class DeviceGraphicsItem(QGraphicsItem):
             ])
             painter.drawPolygon(bowtie)
             painter.setPen(stroke)
-            painter.drawText(QRectF(-half, half * 0.55, size, half * 0.6), Qt.AlignmentFlag.AlignCenter, "GV")
+            painter.drawText(QRectF(-half, half * 0.55, size, half * 0.6), Qt.AlignmentFlag.AlignCenter, spec.code)
+        elif shape == "cctv_dome":
+            painter.drawEllipse(QPointF(0, 0), half * 0.92, half * 0.92)
+            painter.setBrush(QBrush(QColor("#0F172A")))
+            painter.drawEllipse(QPointF(0, 0), half * 0.42, half * 0.42)
+            painter.setPen(QColor("#FFFFFF"))
+            painter.drawEllipse(QPointF(-half * 0.14, -half * 0.14), half * 0.11, half * 0.11)
+        elif shape == "cctv_bullet":
+            painter.drawRoundedRect(QRectF(-half * 1.05, -half * 0.48, size * 0.85, size * 0.48), size * 0.08, size * 0.08)
+            lens = QPolygonF([
+                QPointF(half * 0.55, -half * 0.35),
+                QPointF(half * 1.05, -half * 0.62),
+                QPointF(half * 1.05, half * 0.62),
+                QPointF(half * 0.55, half * 0.35),
+            ])
+            painter.setBrush(QBrush(QColor("#0F172A")))
+            painter.drawPolygon(lens)
+        elif shape in ("nvr", "poe_switch", "network_rack"):
+            if shape == "network_rack":
+                rect = QRectF(-half * 1.25, -half * 0.9, size * 1.25, size * 0.9)
+                painter.drawRect(rect)
+                painter.setPen(QColor("#FFFFFF"))
+                painter.drawLine(QPointF(-half * 1.05, -half * 0.3), QPointF(half * 1.05, -half * 0.3))
+                painter.drawLine(QPointF(-half * 1.05, half * 0.3), QPointF(half * 1.05, half * 0.3))
+                painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, "RACK")
+            else:
+                rect = QRectF(-half * 1.15, -half * 0.62, size * 1.15, size * 0.62)
+                painter.drawRoundedRect(rect, size * 0.08, size * 0.08)
+                painter.setPen(stroke)
+                painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, spec.code)
         elif shape == "intercom":
             painter.drawRoundedRect(QRectF(-half * 0.72, -half * 1.05, size * 0.72, size * 1.05), size * 0.12, size * 0.12)
             painter.setBrush(QBrush(QColor("#FFFFFF")))
@@ -373,8 +402,10 @@ class DeviceGraphicsItem(QGraphicsItem):
                 QPointF(-half * 0.8, half * 0.45),
             ])
             painter.drawPolygon(poly)
-        elif shape in ("amp", "cinema", "dry_contact", "door_sensor", "stairs"):
+        elif shape in ("amp", "amp_standalone", "cinema", "dry_contact", "door_sensor", "stairs"):
             painter.drawRect(QRectF(-half * 1.05, -half * 0.75, size * 1.05, size * 0.75))
+            if shape == "amp_standalone":
+                painter.fillRect(QRectF(-half * 0.72, -half * 0.5, size * 0.72, half * 0.42), QColor("#FFFFFF"))
             painter.setPen(stroke)
             painter.drawText(target, Qt.AlignmentFlag.AlignCenter, spec.code)
         elif shape == "socket":

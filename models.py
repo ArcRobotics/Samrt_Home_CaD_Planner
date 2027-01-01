@@ -1,4 +1,4 @@
-"""Data models for NexGen CAD Automation Mapper (v1.4)."""
+"""Data models for Arc CAD Automation Mapper (v2.0.0) — pure-data serde-ready dataclasses."""
 from __future__ import annotations
 from dataclasses import dataclass, field, asdict
 from typing import Dict, List, Optional, Tuple, Any
@@ -20,13 +20,18 @@ class QuoteItem:
     included: bool = True
     optional_flag: bool = False
     short_label: str = ""
+    unit_key: str = ""
+    unit_label: str = ""
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
 
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> "QuoteItem":
-        return cls(**data)
+        d = dict(data)
+        d.setdefault("unit_key", "")
+        d.setdefault("unit_label", "")
+        return cls(**d)
 
 
 @dataclass
@@ -498,7 +503,7 @@ class ProjectMetadata:
     project_manager: str = "ENG. Omar Elrafey"
     drawn_by: str = "ENG. Omar Elrafey"
     date_str: str = ""
-    company_name: str = "NexGen"
+    company_name: str = "Arc"
     logo_path: str = ""
     oda_converter_path: str = ""
     assets_dir: str = ""

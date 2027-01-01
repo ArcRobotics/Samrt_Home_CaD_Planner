@@ -28,14 +28,14 @@ from detectors import _estimate_legend_x_cutoff, _point_in_exclusions
 
 
 CLUTTER_LAYER_TOKENS = (
-    "dim", "furn", "hatch", "text", "anno", "grid", "axis", "defpoint",
+    "dim", "furn", "fur", "move", "hatch", "text", "anno", "grid", "axis", "defpoint",
     "title", "border", "frame", "sheet", "legend", "sym", "elec", "knx",
     "hvac", "plumb", "sanit", "tree", "plant", "car", "tile", "pattern",
     "note", "callout", "tag", "stamp", "logo", "viewport", "vport",
 )
 
 WALL_LAYER_TOKENS = (
-    "wall", "a-wall", "m-wall", "struct", "col", "conc", "masonry",
+    "wall", "wal", "a-wall", "m-wall", "arc-wal", "struct", "struc", "col", "clmn", "conc", "masonry",
     "partition", "arch_wall", "جدار", "حوائط", "حائط", "اعمده", "أعمدة",
 )
 

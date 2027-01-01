@@ -1,6 +1,37 @@
-# Changelog — NexGen CAD Automation Mapper
+# Changelog — Arc CAD Automation Mapper
 
-All notable changes to the **NexGen CAD Automation Mapper** PyQt6 plugin are documented in this file.
+All notable changes to the **Arc CAD Automation Mapper** (formerly NexGen CAD Automation Mapper) PyQt6 plugin are documented in this file.
+
+## [2.0.0] - 2027-01-01
+### Architectural Choices (POC Iteration 1)
+- **Q1 — Rack Aggregation:** NVR, Storage HDD, and PoE Switch aggregate into a single `network_rack` symbol on the floor plan (mirroring `ha_panel`), while `nvr` and `poe_switch` remain individually available in `SYMBOL_CATALOG`.
+- **Q2 — Full Auto-Routing:** Auto-route covers KNX Bus Loop (`knx`), Parallel Aux Loop (`knx_aux`), Direct Screen Home-Runs (`knx_direct`), Cat 6 Star Runs (`cat6` → `network_rack` or `ha_panel` fallback), and Speaker Runs (`speaker` → `amplifier` / `amp_standalone`).
+- **Q3 — Offline Local OCR:** Implemented pluggable `RoomOCRProvider` in `ocr_adapter.py` defaulting to offline `TesseractOCRProvider` (plus optional `RapidOCRProvider`).
+- **Callouts Disabled by Default:** Auto-callout placement is bypassed by default during POC Auto-Place & Auto-Route (still available manually).
+- **3D White-Wall Preview:** Deferred cleanly to the next iteration (v2.1.0) as a downstream consumer of `FloorSheet` JSON.
+
+### Added
+- **Arc Branding & Dual Brand Theme (`theme.py`, `__init__.py`, `models.py`, `main.py`, `main_window.py`, `pdf_exporter.py`, `ui_plugin_snippet.py`):**
+  - Integrated `Theme.py` (`THEME_DARK` Atomica Orange/Graphite & `THEME_LIGHT` PMI Violet/Aqua) into PyQt6 stylesheets and switched PDF brand banner accent to Atomica Orange (`#EB622E`).
+  - Renamed main window to `ArcCadMapperWindow` (with `NexGenCadMapperWindow` alias), bumped version to `2.0.0`, and switched project saves to `.arcmap` (preserving `.ngmap` open compatibility).
+- **Expanded Symbol Catalog (`symbols.py`, `canvas_widget.py`):**
+  - Added 8 symbols (`cctv_indoor`, `cctv_outdoor`, `nvr`, `poe_switch`, `network_rack`, `water_valve`, `amp_standalone`, `speaker_standalone`) and updated `amplifier` & `speaker` for Central Sound System.
+  - Added 1:1 vector rendering parity in both `canvas_widget.py` (Qt) and `symbols.py` (ReportLab), plus routing sets (`CCTV_KEYS`, `CAT6_STAR_KEYS`, `CENTRAL_SPEAKER_KEYS`, `STANDALONE_SPEAKER_KEYS`).
+- **Hybrid OCR / Vision Room Label Adapter (`ocr_adapter.py`, `detectors.py`):**
+  - Pure-data adapter that rasterizes text-like layers (e.g., `ARC-FUR-TEXT`) into high-contrast black-on-white tiles, runs offline OCR, projects word boxes back to world coordinates, and feeds hits through `_classify_room_text()`.
+- **Multi-Unit Quotation Splitting (`quote_parser.py`, `main_window.py`):**
+  - Added `parse_quotation_units()` and single-unit selection prompt in `load_quotation_file()` so multi-apartment quotations (e.g., #4041 Apt 01 / Apt 02) bind one unit at a time.
+- **Full ELV Star Auto-Routing (`auto_router.py`):**
+  - Extended `recompute_cable_geometry()` and `auto_route_floor_cables()` with `include_cat6_star=True` and `include_speaker_runs=True` with live drag-follow support.
+- **Golden Regression Test Suite (`tests/test_golden_samples.py`):**
+  - Added 8 pytest assertions validating zero-PyQt6 core isolation (via AST), theme/branding, all 6 real sample files (`Quotation.pdf`, `Quotation2.pdf`, `Survey Sheet.pdf`, `Survey  Sheet panasonic.pdf`, `Drawing.pdf`, `Tech office shop drawing.dxf`), offline OCR, and vector PDF export (**8/8 passing**).
+- **Architecture Blueprint (`Arc_CAD_Planner_Architecture_Plan.pdf`):**
+  - Added 7-page branded architecture and future Rust migration plan PDF.
+
+### Fixed
+- **Quotation Parser (`quote_parser.py`):** Fixed 7-column priced table quantity extraction (previously read model numbers like `62045` and `400` as quantities), centered section banners, swapped CCTV Picture/Model columns, `PHX1` (12.35"), `Nexgen Water Sensor`, Smart Door Locks (SL50/SL60 no longer misclassified as intercoms), `"on-board storage"` substring false-positive on cameras, `"Compatible with ... speakers"` substring false-positive on amplifiers, and Arabic supply notes (`qty=1`).
+- **Survey Sheet Parser (`survey_parser.py`):** Fixed `Apartment 01` and `Apartment 02` collapsing to `"ground"` (now distinct `apartment_01` / `apartment_02` keys), filtered typo'd total rows (`totla all villa`), mapped `loppy` → `corridor`, `intrcom` → `intercom`, `cctv indoor` / `cctv out door`, and separated central vs. standalone `speaker` columns independently.
+- **Exploded R12 DXF Loader & Layer Tokens (`cad_loader.py`, `wall_detector.py`):** Recovered circular arcs from DXF `POLYLINE` / `LWPOLYLINE` vertex bulges (group code `42`), propagated `lineweight` & `is_dimension` flags, and added abbreviated architectural layer tokens (`wal`, `struc`, `clmn`, `fur`, `move`).
 
 ## [1.8.0] - 2026-12-31
 ### Added

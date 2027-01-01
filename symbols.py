@@ -267,8 +267,8 @@ SYMBOL_CATALOG: Dict[str, SymbolSpec] = {
     ),
     "speaker": SymbolSpec(
         key="speaker",
-        display_name="Speakers (AV)",
-        default_model="AV-SPK",
+        display_name="Central Ceiling Speaker (Sound System)",
+        default_model="Qi-65-cb",
         category="field_av",
         shape="speaker",
         code="SPK",
@@ -276,15 +276,37 @@ SYMBOL_CATALOG: Dict[str, SymbolSpec] = {
         fill_hex="#93C5FD",
         note_triggers=(),
     ),
+    "speaker_standalone": SymbolSpec(
+        key="speaker_standalone",
+        display_name="Standalone Zone Ceiling Speaker (6\")",
+        default_model="SPK-6W",
+        category="field_av",
+        shape="speaker",
+        code="S-SPK",
+        stroke_hex="#6B21A8",
+        fill_hex="#D8B4FE",
+        note_triggers=(),
+    ),
     "amplifier": SymbolSpec(
         key="amplifier",
-        display_name="Multi-Room AV Amplifier",
-        default_model="AV-AMP",
+        display_name="Central Multi-Room Smart Amplifier",
+        default_model="AMP-E1",
         category="field_av",
         shape="amp",
         code="AMP",
         stroke_hex="#312E81",
         fill_hex="#818CF8",
+        note_triggers=(),
+    ),
+    "amp_standalone": SymbolSpec(
+        key="amp_standalone",
+        display_name="Standalone Wall-Mount Amplifier (86-Box)",
+        default_model="AMP-86",
+        category="field_av",
+        shape="amp_standalone",
+        code="S-AMP",
+        stroke_hex="#581C87",
+        fill_hex="#C084FC",
         note_triggers=(),
     ),
     "home_cinema": SymbolSpec(
@@ -323,7 +345,7 @@ SYMBOL_CATALOG: Dict[str, SymbolSpec] = {
     "door_lock": SymbolSpec(
         key="door_lock",
         display_name="Smart Door Lock",
-        default_model="DL",
+        default_model="SL50",
         category="field_entry",
         shape="door_lock",
         code="DL",
@@ -351,6 +373,72 @@ SYMBOL_CATALOG: Dict[str, SymbolSpec] = {
         code="SRN",
         stroke_hex="#991B1B",
         fill_hex="#F87171",
+        note_triggers=(),
+    ),
+    "water_valve": SymbolSpec(
+        key="water_valve",
+        display_name="Motorized Water Solenoid Valve (AC 220V)",
+        default_model="2W160-15",
+        category="field_sensor",
+        shape="water_valve",
+        code="WV",
+        stroke_hex="#0369A1",
+        fill_hex="#38BDF8",
+        note_triggers=(),
+    ),
+    "cctv_indoor": SymbolSpec(
+        key="cctv_indoor",
+        display_name="Indoor Dome IP Camera (PoE)",
+        default_model="DS-2CD1163G2",
+        category="field_security",
+        shape="cctv_dome",
+        code="CAM-I",
+        stroke_hex="#1E293B",
+        fill_hex="#60A5FA",
+        note_triggers=(),
+    ),
+    "cctv_outdoor": SymbolSpec(
+        key="cctv_outdoor",
+        display_name="Outdoor Bullet IP Camera (PoE)",
+        default_model="DS-2CD1063G2",
+        category="field_security",
+        shape="cctv_bullet",
+        code="CAM-O",
+        stroke_hex="#0F172A",
+        fill_hex="#38BDF8",
+        note_triggers=(),
+    ),
+    "nvr": SymbolSpec(
+        key="nvr",
+        display_name="Network Video Recorder (NVR)",
+        default_model="DS-7616NI-K1",
+        category="panel_network",
+        shape="nvr",
+        code="NVR",
+        stroke_hex="#1E3A8A",
+        fill_hex="#93C5FD",
+        note_triggers=(),
+    ),
+    "poe_switch": SymbolSpec(
+        key="poe_switch",
+        display_name="PoE Network Switch",
+        default_model="POE-SW",
+        category="panel_network",
+        shape="poe_switch",
+        code="SW",
+        stroke_hex="#0E7490",
+        fill_hex="#67E8F9",
+        note_triggers=(),
+    ),
+    "network_rack": SymbolSpec(
+        key="network_rack",
+        display_name="Network / CCTV Rack (NVR + HDD + PoE Switch)",
+        default_model="NET-RACK",
+        category="panel_network",
+        shape="network_rack",
+        code="RACK",
+        stroke_hex="#1E3A8A",
+        fill_hex="#3B82F6",
         note_triggers=(),
     ),
     "piano_stairs": SymbolSpec(
@@ -392,8 +480,12 @@ SYMBOL_CATALOG: Dict[str, SymbolSpec] = {
 # Centralized engineering classification sets for Auto-Routing & Auto-Callouts
 SCREEN_KEYS: Set[str] = {"screen_4in", "screen_8in", "screen_10in", "screen_12in"}
 KEYPAD_KEYS: Set[str] = {"switch_display_4g", "pushbutton_4g", "pushbutton_2g"}
-HEIGHT_140_KEYS: Set[str] = SCREEN_KEYS | KEYPAD_KEYS | {"intercom"}
-CAT6_RACK_CALLOUT_KEYS: Set[str] = SCREEN_KEYS | {"access_point", "intercom"}
+CCTV_KEYS: Set[str] = {"cctv_indoor", "cctv_outdoor"}
+HEIGHT_140_KEYS: Set[str] = SCREEN_KEYS | KEYPAD_KEYS | {"intercom", "amp_standalone"}
+CAT6_RACK_CALLOUT_KEYS: Set[str] = SCREEN_KEYS | {"access_point", "intercom"} | CCTV_KEYS
+CAT6_STAR_KEYS: Set[str] = SCREEN_KEYS | {"access_point", "intercom"} | CCTV_KEYS
+CENTRAL_SPEAKER_KEYS: Set[str] = {"speaker", "outdoor_speaker"}
+STANDALONE_SPEAKER_KEYS: Set[str] = {"speaker_standalone"}
 KNX_LOOP_KEYS: Set[str] = (
     KEYPAD_KEYS
     | {
@@ -408,6 +500,7 @@ KNX_LOOP_KEYS: Set[str] = (
         "flood_detector",
         "gas_sensor",
         "gas_valve",
+        "water_valve",
         "smoke_sensor",
         "door_lock",
         "door_sensor",
@@ -588,7 +681,7 @@ def draw_symbol_reportlab(
         c.setFillColorRGB(sr, sg, sb)
         c.setFont("Helvetica-Bold", max(4.0, size * 0.32))
         c.drawCentredString(0, -size * 0.14, "AP")
-    elif shape == "valve":
+    elif shape in ("valve", "water_valve"):
         # Bowtie valve symbol
         p = c.beginPath()
         p.moveTo(-half, -half * 0.65)
@@ -599,7 +692,37 @@ def draw_symbol_reportlab(
         c.drawPath(p, stroke=1, fill=1)
         c.setFillColorRGB(sr, sg, sb)
         c.setFont("Helvetica-Bold", max(3.6, size * 0.28))
-        c.drawCentredString(0, -half - size * 0.25, "GV")
+        c.drawCentredString(0, -half - size * 0.25, spec.code)
+    elif shape == "cctv_dome":
+        c.circle(0, 0, half * 0.92, stroke=1, fill=1)
+        c.setFillColorRGB(0.06, 0.09, 0.16)
+        c.circle(0, 0, half * 0.42, stroke=0, fill=1)
+        c.setFillColorRGB(1, 1, 1)
+        c.circle(-half * 0.14, half * 0.14, half * 0.11, stroke=0, fill=1)
+    elif shape == "cctv_bullet":
+        c.roundRect(-half * 1.05, -half * 0.24, size * 0.85, size * 0.48, size * 0.08, stroke=1, fill=1)
+        p = c.beginPath()
+        p.moveTo(half * 0.55, -half * 0.35)
+        p.lineTo(half * 1.05, -half * 0.62)
+        p.lineTo(half * 1.05, half * 0.62)
+        p.lineTo(half * 0.55, half * 0.35)
+        p.close()
+        c.setFillColorRGB(0.06, 0.09, 0.16)
+        c.drawPath(p, stroke=1, fill=1)
+    elif shape in ("nvr", "poe_switch", "network_rack"):
+        if shape == "network_rack":
+            c.rect(-half * 1.25, -half * 0.9, size * 1.25, size * 0.9, stroke=1, fill=1)
+            c.setStrokeColorRGB(1, 1, 1)
+            c.line(-half * 1.05, -half * 0.3, half * 1.05, -half * 0.3)
+            c.line(-half * 1.05, half * 0.3, half * 1.05, half * 0.3)
+            c.setFillColorRGB(1, 1, 1)
+            c.setFont("Helvetica-Bold", max(3.6, size * 0.28))
+            c.drawCentredString(0, -size * 0.1, "RACK")
+        else:
+            c.roundRect(-half * 1.15, -half * 0.31, size * 1.15, size * 0.62, size * 0.08, stroke=1, fill=1)
+            c.setFillColorRGB(sr, sg, sb)
+            c.setFont("Helvetica-Bold", max(3.6, size * 0.30))
+            c.drawCentredString(0, -size * 0.1, spec.code)
     elif shape == "intercom":
         c.roundRect(-half * 0.72, -half * 1.05, size * 0.72, size * 1.05, size * 0.12, stroke=1, fill=1)
         c.setFillColorRGB(1, 1, 1)
@@ -625,10 +748,13 @@ def draw_symbol_reportlab(
         p.lineTo(-half * 0.8, half * 0.45)
         p.close()
         c.drawPath(p, stroke=1, fill=1)
-    elif shape in ("amp", "cinema", "dry_contact", "door_sensor", "stairs"):
+    elif shape in ("amp", "amp_standalone", "cinema", "dry_contact", "door_sensor", "stairs"):
         c.rect(-half * 1.05, -half * 0.75, size * 1.05, size * 0.75, stroke=1, fill=1)
+        if shape == "amp_standalone":
+            c.setFillColorRGB(1, 1, 1)
+            c.rect(-half * 0.72, 0.08 * half, size * 0.72, half * 0.42, stroke=0, fill=1)
         c.setFillColorRGB(sr, sg, sb)
-        c.setFont("Helvetica-Bold", max(3.8, size * 0.30))
+        c.setFont("Helvetica-Bold", max(3.4, size * 0.26))
         c.drawCentredString(0, -size * 0.11, spec.code)
     elif shape == "socket":
         c.circle(0, 0, half * 0.85, stroke=1, fill=1)

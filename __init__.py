@@ -1,2 +1,4 @@
-"""NexGen CAD Automation Mapper Plugin (PyQt6)."""
-__version__ = "1.8.0"
+"""Arc CAD Automation Mapper Plugin (PyQt6) — ArcRobotics."""
+__version__ = "2.0.0"
+__app_name__ = "Arc CAD Automation Mapper"
+__brand__ = "Arc"

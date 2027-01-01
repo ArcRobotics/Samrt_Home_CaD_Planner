@@ -8,9 +8,12 @@ from typing import Dict, List, Optional, Tuple
 
 from models import CableRun, CalloutNote, ExclusionZone, FloorSheet, PlacedDevice, new_id
 from symbols import (
+    CAT6_STAR_KEYS,
+    CENTRAL_SPEAKER_KEYS,
     KEYPAD_KEYS,
     KNX_LOOP_KEYS,
     SCREEN_KEYS,
+    STANDALONE_SPEAKER_KEYS,
 )
 
 
@@ -745,13 +748,13 @@ def recompute_cable_geometry(
     aux_off = cab.parallel_offset if cab.parallel_offset > 0 else max(1.8, sym * 0.28)
     route_pad = max(aux_off * 1.75, sym * 0.45)
 
-    if cab.cable_type == "knx_direct" and len(live_devs) == 2:
-        scr, panel = live_devs[0], live_devs[1]
+    if cab.cable_type in ("knx_direct", "cat6", "speaker") and len(live_devs) == 2:
+        src, hub = live_devs[0], live_devs[1]
         stagger_step = max(1.5, sym * 0.22)
         idx = cab.stagger_index
-        entry_pt = (panel.x + idx * stagger_step, panel.y + idx * stagger_step * 0.5)
+        entry_pt = (hub.x + idx * stagger_step, hub.y + idx * stagger_step * 0.5)
         cab.points = _route_pair_orthogonal(
-            (scr.x, scr.y),
+            (src.x, src.y),
             entry_pt,
             exclusions=exclusions,
             sym_size=sym,
@@ -874,8 +877,14 @@ def auto_route_floor_cables(
     clear_existing_auto: bool = True,
     include_aux_loop: bool = True,
     include_screen_direct: bool = True,
+    include_cat6_star: bool = True,
+    include_speaker_runs: bool = True,
 ) -> Tuple[Dict[str, int], Optional[str]]:
-    """Generate uncrossed, exclusion-avoiding, outer-wall-contained KNX Bus Loop, Parallel Aux Loop & Screen Direct Runs."""
+    """Generate uncrossed, exclusion-avoiding, outer-wall-contained automation & ELV cables:
+      - KNX Bus Loop + Parallel Auxiliary Loop + Direct Screen Home-Runs (-> HA Panel)
+      - Cat 6 Star Runs (CCTV + AP + Screens + Intercom -> Network Rack or HA Panel fallback)
+      - Speaker Runs (Central Speakers -> Amplifier, Standalone Speakers -> Standalone Amp)
+    """
     if clear_existing_auto:
         floor.cables = [c for c in floor.cables if not c.auto_generated]
 
@@ -888,86 +897,154 @@ def auto_route_floor_cables(
     panels = [d for d in active_devs if d.symbol_key == "ha_panel"]
     if not panels:
         panels = [d for d in floor.devices if d.symbol_key == "ha_panel"]
-    if not panels:
+    racks = [d for d in active_devs if d.symbol_key == "network_rack"]
+    if not racks:
+        racks = [d for d in floor.devices if d.symbol_key == "network_rack"]
+    if not panels and not racks:
         return (
-            {"knx_loop_devices": 0, "aux_loop": 0, "screen_direct_runs": 0},
-            "No HA (Home Automation Panel) found on this floor. Place an HA Panel first so loops can terminate at the panel.",
+            {"knx_loop_devices": 0, "aux_loop": 0, "screen_direct_runs": 0, "cat6_star_runs": 0, "speaker_runs": 0},
+            "No HA Panel or Network Rack found on this floor. Place an HA Panel first so loops can terminate.",
         )
 
-    panel = panels[0]
-    panel_pt = (panel.x, panel.y)
     sym = max(4.0, floor.symbol_scale_world)
     devices_by_id = {d.instance_id: d for d in floor.devices}
+    stats = {
+        "knx_loop_devices": 0,
+        "aux_loop": 0,
+        "screen_direct_runs": 0,
+        "cat6_star_runs": 0,
+        "speaker_runs": 0,
+    }
 
-    loop_devices = [d for d in active_devs if d.symbol_key in KNX_LOOP_KEYS]
-    screens = [d for d in active_devs if d.symbol_key in SCREEN_KEYS]
+    if panels:
+        panel = panels[0]
+        panel_pt = (panel.x, panel.y)
+        loop_devices = [d for d in active_devs if d.symbol_key in KNX_LOOP_KEYS]
+        screens = [d for d in active_devs if d.symbol_key in SCREEN_KEYS]
+        stats["knx_loop_devices"] = len(loop_devices)
 
-    stats = {"knx_loop_devices": len(loop_devices), "aux_loop": 0, "screen_direct_runs": 0}
+        if loop_devices:
+            order = _optimize_closed_tour_indices(panel_pt, [(d.x, d.y) for d in loop_devices], exclusions=exclusions)
+            loop_ids = [panel.instance_id] + [loop_devices[i].instance_id for i in order] + [panel.instance_id]
 
-    if loop_devices:
-        order = _optimize_closed_tour_indices(panel_pt, [(d.x, d.y) for d in loop_devices], exclusions=exclusions)
-        loop_ids = [panel.instance_id] + [loop_devices[i].instance_id for i in order] + [panel.instance_id]
-
-        knx_cab = CableRun(
-            cable_id=new_id("cb"),
-            cable_type="knx",
-            points=[],
-            label="KNX Bus Loop",
-            auto_generated=True,
-            device_ids=list(loop_ids),
-        )
-        recompute_cable_geometry(
-            knx_cab,
-            devices_by_id,
-            sym,
-            exclusions=exclusions,
-            outer_poly=floor.outer_wall_polygon,
-        )
-        floor.cables.append(knx_cab)
-
-        if include_aux_loop:
-            aux_offset = max(1.8, sym * 0.28)
-            aux_cab = CableRun(
+            knx_cab = CableRun(
                 cable_id=new_id("cb"),
-                cable_type="knx_aux",
+                cable_type="knx",
                 points=[],
-                label="Auxiliary Loop (Parallel)",
+                label="KNX Bus Loop",
                 auto_generated=True,
                 device_ids=list(loop_ids),
-                parallel_offset=aux_offset,
             )
             recompute_cable_geometry(
-                aux_cab,
+                knx_cab,
                 devices_by_id,
                 sym,
                 exclusions=exclusions,
                 outer_poly=floor.outer_wall_polygon,
             )
-            floor.cables.append(aux_cab)
-            stats["aux_loop"] = 1
+            floor.cables.append(knx_cab)
 
-    if include_screen_direct and screens:
-        half = (len(screens) - 1) * 0.5
-        for idx, scr in enumerate(screens):
-            stagger_idx = int(round(idx - half))
-            dir_cab = CableRun(
-                cable_id=new_id("cb"),
-                cable_type="knx_direct",
-                points=[],
-                label=f"KNX Direct ({scr.label})",
-                auto_generated=True,
-                device_ids=[scr.instance_id, panel.instance_id],
-                stagger_index=stagger_idx,
-            )
-            recompute_cable_geometry(
-                dir_cab,
-                devices_by_id,
-                sym,
-                exclusions=exclusions,
-                outer_poly=floor.outer_wall_polygon,
-            )
-            floor.cables.append(dir_cab)
-            stats["screen_direct_runs"] += 1
+            if include_aux_loop:
+                aux_offset = max(1.8, sym * 0.28)
+                aux_cab = CableRun(
+                    cable_id=new_id("cb"),
+                    cable_type="knx_aux",
+                    points=[],
+                    label="Auxiliary Loop (Parallel)",
+                    auto_generated=True,
+                    device_ids=list(loop_ids),
+                    parallel_offset=aux_offset,
+                )
+                recompute_cable_geometry(
+                    aux_cab,
+                    devices_by_id,
+                    sym,
+                    exclusions=exclusions,
+                    outer_poly=floor.outer_wall_polygon,
+                )
+                floor.cables.append(aux_cab)
+                stats["aux_loop"] = 1
+
+        if include_screen_direct and screens:
+            half = (len(screens) - 1) * 0.5
+            for idx, scr in enumerate(screens):
+                stagger_idx = int(round(idx - half))
+                dir_cab = CableRun(
+                    cable_id=new_id("cb"),
+                    cable_type="knx_direct",
+                    points=[],
+                    label=f"KNX Direct ({scr.label})",
+                    auto_generated=True,
+                    device_ids=[scr.instance_id, panel.instance_id],
+                    stagger_index=stagger_idx,
+                )
+                recompute_cable_geometry(
+                    dir_cab,
+                    devices_by_id,
+                    sym,
+                    exclusions=exclusions,
+                    outer_poly=floor.outer_wall_polygon,
+                )
+                floor.cables.append(dir_cab)
+                stats["screen_direct_runs"] += 1
+
+    # Cat 6 Star Runs: CCTV + AP + Screens + Intercom -> Network Rack (fallback: HA Panel)
+    if include_cat6_star:
+        cat6_hub = racks[0] if racks else (panels[0] if panels else None)
+        cat6_devs = [d for d in active_devs if d.symbol_key in CAT6_STAR_KEYS]
+        if cat6_hub is not None and cat6_devs:
+            half = (len(cat6_devs) - 1) * 0.5
+            for idx, dev in enumerate(cat6_devs):
+                stagger_idx = int(round(idx - half))
+                c6_cab = CableRun(
+                    cable_id=new_id("cb"),
+                    cable_type="cat6",
+                    points=[],
+                    label=f"Cat 6 ({dev.label})",
+                    auto_generated=True,
+                    device_ids=[dev.instance_id, cat6_hub.instance_id],
+                    stagger_index=stagger_idx,
+                )
+                recompute_cable_geometry(
+                    c6_cab,
+                    devices_by_id,
+                    sym,
+                    exclusions=exclusions,
+                    outer_poly=floor.outer_wall_polygon,
+                )
+                floor.cables.append(c6_cab)
+                stats["cat6_star_runs"] += 1
+
+    # Speaker Runs: pair each speaker with its nearest matching amplifier (Central vs Standalone)
+    if include_speaker_runs:
+        for spk_keys, amp_key in (
+            (CENTRAL_SPEAKER_KEYS, "amplifier"),
+            (STANDALONE_SPEAKER_KEYS, "amp_standalone"),
+        ):
+            amps = [d for d in active_devs if d.symbol_key == amp_key]
+            spks = [d for d in active_devs if d.symbol_key in spk_keys]
+            if not amps or not spks:
+                continue
+            for idx, spk in enumerate(spks):
+                nearest_amp = min(amps, key=lambda a: _dist((spk.x, spk.y), (a.x, a.y)))
+                spk_cab = CableRun(
+                    cable_id=new_id("cb"),
+                    cable_type="speaker",
+                    points=[],
+                    label=f"Speaker ({spk.label})",
+                    auto_generated=True,
+                    device_ids=[spk.instance_id, nearest_amp.instance_id],
+                    stagger_index=(idx % 3) - 1,
+                )
+                recompute_cable_geometry(
+                    spk_cab,
+                    devices_by_id,
+                    sym,
+                    exclusions=exclusions,
+                    outer_poly=floor.outer_wall_polygon,
+                )
+                floor.cables.append(spk_cab)
+                stats["speaker_runs"] += 1
 
     return stats, None
 

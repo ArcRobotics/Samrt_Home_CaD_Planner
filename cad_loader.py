@@ -180,21 +180,101 @@ def load_dxf_plan(dxf_path: str, original_path: Optional[str] = None, source_typ
         raw_lw = float(getattr(e.dxf, "lineweight", 0) or 0)
         dxf_lw = max(0.0, raw_lw / 100.0) if raw_lw > 0 else 0.0
 
+        def _bulge_to_arc(
+            p1: Tuple[float, float],
+            p2: Tuple[float, float],
+            bulge: float,
+        ) -> Optional[Tuple[Tuple[float, float], float, float, float]]:
+            """Convert DXF polyline vertex bulge (code 42) into (center, radius, start_deg, end_deg)."""
+            if abs(bulge) < 1e-6:
+                return None
+            x1, y1 = p1
+            x2, y2 = p2
+            dx, dy = x2 - x1, y2 - y1
+            chord = math.hypot(dx, dy)
+            if chord < 1e-6:
+                return None
+            theta = 4.0 * math.atan(abs(bulge))  # sweep angle in (0, 2*pi)
+            if theta < 1e-4 or theta >= math.pi * 1.999:
+                return None
+            sin_half = math.sin(theta * 0.5)
+            if abs(sin_half) < 1e-6:
+                return None
+            radius = chord / (2.0 * sin_half)
+            # Distance from chord midpoint to arc center along perpendicular
+            cot_half = (1.0 - bulge * bulge) / (2.0 * bulge)
+            mx, my = 0.5 * (x1 + x2), 0.5 * (y1 + y2)
+            cx = mx - 0.5 * dy * cot_half
+            cy = my + 0.5 * dx * cot_half
+            a1 = math.degrees(math.atan2(y1 - cy, x1 - cx)) % 360.0
+            a2 = math.degrees(math.atan2(y2 - cy, x2 - cx)) % 360.0
+            if bulge > 0:
+                return ((cx, cy), radius, a1, a2)
+            return ((cx, cy), radius, a2, a1)
+
         if etype == "LINE":
             s, t = e.dxf.start, e.dxf.end
             segments.append(VectorSegment(kind="line", layer=layer, points=[(float(s.x), float(s.y)), (float(t.x), float(t.y))], lineweight=dxf_lw, is_dimension=is_dim))
         elif etype == "LWPOLYLINE":
-            pts = [(float(p[0]), float(p[1])) for p in e.get_points("xy")]
-            if getattr(e, "closed", False) and len(pts) > 2:
-                pts.append(pts[0])
-            if len(pts) >= 2:
-                segments.append(VectorSegment(kind="polyline", layer=layer, points=pts, lineweight=dxf_lw, is_dimension=is_dim))
+            raw_v = list(e.get_points("xyb"))
+            if getattr(e, "closed", False) and len(raw_v) > 2:
+                raw_v.append(raw_v[0])
+            has_bulge = any(abs(float(p[2] or 0.0)) > 1e-5 for p in raw_v[:-1]) if len(raw_v) >= 2 else False
+            if not has_bulge:
+                pts = [(float(p[0]), float(p[1])) for p in raw_v]
+                if len(pts) >= 2:
+                    segments.append(VectorSegment(kind="polyline", layer=layer, points=pts, lineweight=dxf_lw, is_dimension=is_dim))
+            else:
+                run: List[Tuple[float, float]] = []
+                for i in range(len(raw_v) - 1):
+                    p1 = (float(raw_v[i][0]), float(raw_v[i][1]))
+                    p2 = (float(raw_v[i + 1][0]), float(raw_v[i + 1][1]))
+                    b = float(raw_v[i][2] or 0.0)
+                    arc = _bulge_to_arc(p1, p2, b) if abs(b) > 1e-5 else None
+                    if arc is not None:
+                        if len(run) >= 2:
+                            segments.append(VectorSegment(kind="polyline", layer=layer, points=run, lineweight=dxf_lw, is_dimension=is_dim))
+                        run = []
+                        ac, ar, sa, ea = arc
+                        segments.append(VectorSegment(kind="arc", layer=layer, center=ac, radius=ar, start_angle=sa, end_angle=ea, lineweight=dxf_lw, is_dimension=is_dim))
+                    else:
+                        if not run:
+                            run.append(p1)
+                        run.append(p2)
+                if len(run) >= 2:
+                    segments.append(VectorSegment(kind="polyline", layer=layer, points=run, lineweight=dxf_lw, is_dimension=is_dim))
         elif etype == "POLYLINE":
-            pts = [(float(v.dxf.location.x), float(v.dxf.location.y)) for v in e.vertices]
-            if getattr(e, "is_closed", False) and len(pts) > 2:
-                pts.append(pts[0])
-            if len(pts) >= 2:
-                segments.append(VectorSegment(kind="polyline", layer=layer, points=pts))
+            verts = list(e.vertices)
+            raw_v = [
+                (float(v.dxf.location.x), float(v.dxf.location.y), float(getattr(v.dxf, "bulge", 0.0) or 0.0))
+                for v in verts
+            ]
+            if getattr(e, "is_closed", False) and len(raw_v) > 2:
+                raw_v.append(raw_v[0])
+            has_bulge = any(abs(v[2]) > 1e-5 for v in raw_v[:-1]) if len(raw_v) >= 2 else False
+            if not has_bulge:
+                pts = [(v[0], v[1]) for v in raw_v]
+                if len(pts) >= 2:
+                    segments.append(VectorSegment(kind="polyline", layer=layer, points=pts, lineweight=dxf_lw, is_dimension=is_dim))
+            else:
+                run = []
+                for i in range(len(raw_v) - 1):
+                    p1 = (raw_v[i][0], raw_v[i][1])
+                    p2 = (raw_v[i + 1][0], raw_v[i + 1][1])
+                    b = raw_v[i][2]
+                    arc = _bulge_to_arc(p1, p2, b) if abs(b) > 1e-5 else None
+                    if arc is not None:
+                        if len(run) >= 2:
+                            segments.append(VectorSegment(kind="polyline", layer=layer, points=run, lineweight=dxf_lw, is_dimension=is_dim))
+                        run = []
+                        ac, ar, sa, ea = arc
+                        segments.append(VectorSegment(kind="arc", layer=layer, center=ac, radius=ar, start_angle=sa, end_angle=ea, lineweight=dxf_lw, is_dimension=is_dim))
+                    else:
+                        if not run:
+                            run.append(p1)
+                        run.append(p2)
+                if len(run) >= 2:
+                    segments.append(VectorSegment(kind="polyline", layer=layer, points=run, lineweight=dxf_lw, is_dimension=is_dim))
         elif etype == "ARC":
             c = e.dxf.center
             segments.append(
@@ -205,12 +285,21 @@ def load_dxf_plan(dxf_path: str, original_path: Optional[str] = None, source_typ
                     radius=float(e.dxf.radius),
                     start_angle=float(e.dxf.start_angle),
                     end_angle=float(e.dxf.end_angle),
+                    lineweight=dxf_lw,
+                    is_dimension=is_dim,
                 )
             )
         elif etype == "CIRCLE":
             c = e.dxf.center
             segments.append(
-                VectorSegment(kind="circle", layer=layer, center=(float(c.x), float(c.y)), radius=float(e.dxf.radius))
+                VectorSegment(
+                    kind="circle",
+                    layer=layer,
+                    center=(float(c.x), float(c.y)),
+                    radius=float(e.dxf.radius),
+                    lineweight=dxf_lw,
+                    is_dimension=is_dim,
+                )
             )
         elif etype == "SPLINE":
             try:

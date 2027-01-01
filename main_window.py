@@ -56,7 +56,7 @@ from models import (
     SurveySheetData,
     new_id,
 )
-from quote_parser import parse_quotation_pdf
+from quote_parser import parse_quotation_pdf, parse_quotation_units
 from survey_parser import parse_survey_sheet
 from survey_placer import apply_survey_floor_deterministic, match_survey_floor_to_sheet
 from cad_loader import find_oda_converter, load_floor_plan
@@ -72,9 +72,14 @@ from stats_placer import (
 from auto_router import auto_place_callouts, auto_route_floor_cables, recompute_all_auto_cables
 from canvas_widget import FloorCanvasView
 from pdf_exporter import compute_auto_notes, export_floors_to_pdf
+from theme import build_stylesheet, get_theme
 
 
-DARK_STYLESHEET = """
+DARK_STYLESHEET = build_stylesheet(get_theme("dark"))
+LIGHT_STYLESHEET = build_stylesheet(get_theme("light"))
+
+# Keep legacy constants replaced by ArcRobotics Theme.py (Atomica Dark / PMI Light)
+_UNUSED_DARK_BLOCK = """
 QMainWindow, QDialog, QWidget {
     background-color: #0B1120;
     color: #E2E8F0;
@@ -184,7 +189,7 @@ QStatusBar {
 }
 """
 
-LIGHT_STYLESHEET = """
+_UNUSED_LIGHT_BLOCK = """
 QMainWindow, QDialog, QWidget {
     background-color: #F8FAFC;
     color: #0F172A;
@@ -407,10 +412,10 @@ class AutoPlacementDialog(QDialog):
             self.txt_stats_xls.setText(p)
 
 
-class NexGenCadMapperWindow(QMainWindow):
+class ArcCadMapperWindow(QMainWindow):
     def __init__(self, theme: str = "dark"):
         super().__init__()
-        self.setWindowTitle("NexGen CAD Automation Mapper v1.8")
+        self.setWindowTitle("Arc CAD Automation Mapper v2.0.0")
         self.resize(1620, 940)
 
         self.theme_mode = "dark" if theme.lower() != "light" else "light"
@@ -642,7 +647,7 @@ class NexGenCadMapperWindow(QMainWindow):
         surv_lay = QVBoxLayout(surv_page)
         surv_lay.setContentsMargins(6, 6, 6, 6)
 
-        self.lbl_survey_info = QLabel("No Survey Sheet loaded.\nLoad a NexGen Survey Sheet PDF/Excel for deterministic placement.")
+        self.lbl_survey_info = QLabel("No Survey Sheet loaded.\nLoad an Arc Survey Sheet PDF/Excel for deterministic placement.")
         self.lbl_survey_info.setWordWrap(True)
         surv_lay.addWidget(self.lbl_survey_info)
 
@@ -1200,7 +1205,7 @@ class NexGenCadMapperWindow(QMainWindow):
     def on_load_survey(self) -> None:
         path, _ = QFileDialog.getOpenFileName(
             self,
-            "Select NexGen Survey Sheet",
+            "Select Arc Survey Sheet",
             "",
             "Survey Sheets (*.pdf *.xlsx);;PDF Files (*.pdf);;Excel Files (*.xlsx)",
         )
@@ -1469,8 +1474,13 @@ class NexGenCadMapperWindow(QMainWindow):
 
             if also_route:
                 for tv in target_views:
-                    auto_route_floor_cables(tv.floor, clear_existing_auto=True)
-                    auto_place_callouts(tv.floor, clear_existing_auto=True)
+                    auto_route_floor_cables(
+                        tv.floor,
+                        clear_existing_auto=True,
+                        include_cat6_star=True,
+                        include_speaker_runs=True,
+                    )
+                    # Callouts disabled by default in v2.0.0 POC (still available manually via 'Auto Callouts')
 
             for tv in target_views:
                 tv.rebuild_scene()
@@ -1491,7 +1501,12 @@ class NexGenCadMapperWindow(QMainWindow):
             return
 
         def _do_route() -> None:
-            stats, warn = auto_route_floor_cables(view.floor, clear_existing_auto=True)
+            stats, warn = auto_route_floor_cables(
+                view.floor,
+                clear_existing_auto=True,
+                include_cat6_star=True,
+                include_speaker_runs=True,
+            )
             if warn:
                 QMessageBox.warning(self, "Auto-Route", warn)
                 return
@@ -1499,8 +1514,9 @@ class NexGenCadMapperWindow(QMainWindow):
             self.refresh_bom_table()
             self.refresh_notes_box()
             self.lbl_status.setText(
-                f"Auto-Routed: KNX Bus Loop ({stats['knx_loop_devices']} devices) + "
-                f"Parallel Aux Loop ({stats['aux_loop']}) + Screen Direct Home-Runs ({stats['screen_direct_runs']})."
+                f"Auto-Routed: KNX Loop ({stats['knx_loop_devices']} devs) + "
+                f"Aux ({stats['aux_loop']}) + Screen Direct ({stats['screen_direct_runs']}) + "
+                f"Cat 6 Star ({stats.get('cat6_star_runs', 0)}) + Speaker ({stats.get('speaker_runs', 0)})."
             )
 
         self._ensure_ha_panel_then(view, "Auto-Route", _do_route)
@@ -1546,16 +1562,29 @@ class NexGenCadMapperWindow(QMainWindow):
         self.lbl_status.setText(f"Cleared {before - len(view.floor.callouts)} auto-placed callout(s) on {view.floor.name}.")
 
     # ------------------------------------------------------------------ Standard Actions
-    def on_load_quotation(self) -> None:
-        path, _ = QFileDialog.getOpenFileName(self, "Select KNX Quotation PDF", "", "PDF Files (*.pdf)")
-        if not path:
-            return
-        try:
-            meta, items = parse_quotation_pdf(path)
-        except Exception as exc:
-            QMessageBox.critical(self, "Quotation Parse Error", str(exc))
-            return
+    def load_quotation_file(self, path: str, unit_key: Optional[str] = None) -> None:
+        """Load a quotation PDF, prompting to bind a single unit when multiple apartments exist."""
+        meta, units = parse_quotation_units(path)
+        chosen_key = unit_key
+        if not chosen_key:
+            if len(units) > 1:
+                labels = [
+                    f"{k} ({len(v)} items)"
+                    for k, v in units.items()
+                ]
+                sel, ok = QInputDialog.getItem(
+                    self,
+                    "Select Quotation Unit (Single-Unit POC)",
+                    "This quotation contains multiple units. Select ONE unit to load:",
+                    labels,
+                    0,
+                    False,
+                )
+                chosen_key = sel.split(" ", 1)[0] if (ok and sel) else next(iter(units.keys()))
+            else:
+                chosen_key = next(iter(units.keys()))
 
+        items = units.get(chosen_key, [])
         self.quote_items = items
         if meta.project_name:
             self.meta.project_name = meta.project_name
@@ -1568,7 +1597,19 @@ class NexGenCadMapperWindow(QMainWindow):
             self.txt_date.setText(meta.date_str)
 
         self.refresh_bom_table()
-        self.lbl_status.setText(f"Parsed {len(items)} items from quotation #{meta.quotation_number or '-'}.")
+        unit_tag = f" [{chosen_key}]" if len(units) > 1 else ""
+        self.lbl_status.setText(
+            f"Parsed {len(items)} items{unit_tag} from quotation #{meta.quotation_number or '-'}."
+        )
+
+    def on_load_quotation(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(self, "Select KNX Quotation PDF", "", "PDF Files (*.pdf)")
+        if not path:
+            return
+        try:
+            self.load_quotation_file(path)
+        except Exception as exc:
+            QMessageBox.critical(self, "Quotation Parse Error", str(exc))
 
     def on_load_floor_plan(self) -> None:
         view = self.active_view()
@@ -1603,7 +1644,7 @@ class NexGenCadMapperWindow(QMainWindow):
         view.floor.source_path = path
         view.floor.source_type = plan.source_type
         if run_detect:
-            auto_rms = detect_rooms(plan, exclusions=view.floor.exclusions)
+            auto_rms = detect_rooms(plan, exclusions=view.floor.exclusions, use_ocr_fallback=True)
             self._merge_detected_rooms_with_manual(view, auto_rms)
             view.floor.doors = detect_doors(
                 plan,
@@ -1650,7 +1691,7 @@ class NexGenCadMapperWindow(QMainWindow):
         if not view or not view.plan:
             QMessageBox.information(self, "No Floor Plan", "Load a .dwg, .dxf, or .pdf floor plan first.")
             return
-        auto_rms = detect_rooms(view.plan, exclusions=view.floor.exclusions)
+        auto_rms = detect_rooms(view.plan, exclusions=view.floor.exclusions, use_ocr_fallback=True)
         self._merge_detected_rooms_with_manual(view, auto_rms)
         view.floor.doors = detect_doors(
             view.plan,
@@ -2241,12 +2282,12 @@ class NexGenCadMapperWindow(QMainWindow):
 
     # ------------------------------------------------------------------ Save / Load & PDF Export
     def on_save_project(self) -> None:
-        default_name = f"NexGen_{self.meta.quotation_number or 'Project'}.ngmap"
-        path, _ = QFileDialog.getSaveFileName(self, "Save NexGen CAD Project", default_name, "NexGen Map (*.ngmap)")
+        default_name = f"Arc_{self.meta.quotation_number or 'Project'}.arcmap"
+        path, _ = QFileDialog.getSaveFileName(self, "Save Arc CAD Project", default_name, "Arc Map (*.arcmap);;Legacy Map (*.ngmap)")
         if not path:
             return
         payload = {
-            "version": "1.8",
+            "version": "2.0.0",
             "metadata": self.meta.__dict__,
             "quote_items": [q.to_dict() for q in self.quote_items],
             "survey_data": self.survey_data.to_dict() if self.survey_data else None,
@@ -2257,7 +2298,7 @@ class NexGenCadMapperWindow(QMainWindow):
         self.lbl_status.setText(f"Saved project to {path}")
 
     def on_open_project(self) -> None:
-        path, _ = QFileDialog.getOpenFileName(self, "Open NexGen CAD Project", "", "NexGen Map (*.ngmap)")
+        path, _ = QFileDialog.getOpenFileName(self, "Open Arc CAD Project", "", "Arc / Legacy Map (*.arcmap *.ngmap)")
         if not path:
             return
         try:
@@ -2305,9 +2346,9 @@ class NexGenCadMapperWindow(QMainWindow):
         view = self.active_view()
         if not view:
             return
-        safe_proj = (self.meta.project_name or "NexGen").replace(" ", "_")
+        safe_proj = (self.meta.project_name or "Arc").replace(" ", "_")
         safe_fl = view.floor.name.replace(" ", "_")
-        default_fn = f"NexGen{datetime.now().strftime('%Y%m%d')}-{safe_proj}-{safe_fl}.pdf"
+        default_fn = f"Arc_{datetime.now().strftime('%Y%m%d')}-{safe_proj}-{safe_fl}.pdf"
         path, _ = QFileDialog.getSaveFileName(self, "Export Floor PDF", default_fn, "PDF Files (*.pdf)")
         if not path:
             return
@@ -2321,8 +2362,8 @@ class NexGenCadMapperWindow(QMainWindow):
         pairs = [(self.floor_views[fid].floor, self.floor_views[fid].plan) for fid in self.floor_order if fid in self.floor_views]
         if not pairs:
             return
-        safe_proj = (self.meta.project_name or "NexGen").replace(" ", "_")
-        default_fn = f"NexGen{datetime.now().strftime('%Y%m%d')}-{safe_proj}-AllFloors.pdf"
+        safe_proj = (self.meta.project_name or "Arc").replace(" ", "_")
+        default_fn = f"Arc_{datetime.now().strftime('%Y%m%d')}-{safe_proj}-AllFloors.pdf"
         path, _ = QFileDialog.getSaveFileName(self, "Export All Floors PDF", default_fn, "PDF Files (*.pdf)")
         if not path:
             return
@@ -2331,3 +2372,7 @@ class NexGenCadMapperWindow(QMainWindow):
             QMessageBox.information(self, "Export Complete", f"Exported {len(pairs)} floor sheets to:\n{path}")
         except Exception as exc:
             QMessageBox.critical(self, "Export Error", str(exc))
+
+
+# Backwards-compatibility alias
+NexGenCadMapperWindow = ArcCadMapperWindow

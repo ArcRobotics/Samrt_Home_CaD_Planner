@@ -1,8 +1,8 @@
 """Crisp Vector PDF Sheet Exporter (A3 / A4 Landscape, single floor or multi-page all floors).
 
-Matches the NexGen automation drawing sheet layout:
+Matches the Arc automation drawing sheet layout:
 - Left main viewport (~73%): crisp CAD vector geometry, placed vector/asset symbols, cables, bilingual callouts.
-- Right engineering sidebar (~27%): NexGen logo, Device Legend, Cable Legend, Arabic General Notes, Title Block.
+- Right engineering sidebar (~27%): Arc logo, Device Legend, Cable Legend, Arabic General Notes, Title Block.
 """
 from __future__ import annotations
 import os
@@ -580,10 +580,10 @@ def _draw_sidebar(
 
 
 def _draw_brand_text(c, company_name: str, sx: float, y: float, sw: float, h: float) -> None:
-    c.setFillColorRGB(0.98, 0.80, 0.08)  # Electric yellow accent
+    c.setFillColorRGB(0.922, 0.384, 0.180)  # Arc Atomica Orange (#EB622E)
     c.setFont("Helvetica-Bold", 17)
-    c.drawCentredString(sx + sw * 0.5, y + h * 0.46, company_name or "NexGen")
-    c.setFillColorRGB(0.85, 0.90, 0.96)
+    c.drawCentredString(sx + sw * 0.5, y + h * 0.46, company_name or "Arc")
+    c.setFillColorRGB(0.973, 0.969, 0.957)  # Warm White (#F8F7F4)
     c.setFont("Helvetica", 7.0)
     c.drawCentredString(sx + sw * 0.5, y + h * 0.18, "SMART AUTOMATION ENGINEERING")
 
@@ -662,7 +662,7 @@ def export_floors_to_pdf(
     floor_assets_dir_holder["prefer"] = meta.prefer_asset_icons
 
     c = rl_canvas.Canvas(output_pdf_path, pagesize=pagesize)
-    c.setTitle(f"{meta.project_name or 'NexGen'} - Automation Drawings")
+    c.setTitle(f"{meta.project_name or 'Arc'} - Automation Drawings")
 
     for idx, (floor, plan) in enumerate(floors_and_plans):
         if idx > 0:

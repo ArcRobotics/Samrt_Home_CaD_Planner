@@ -100,8 +100,15 @@ def _estimate_legend_x_cutoff(plan: LoadedPlan) -> Optional[float]:
     return None
 
 
-def detect_rooms(plan: LoadedPlan, exclusions: Optional[List[ExclusionZone]] = None) -> List[RoomZone]:
-    """Detect rooms from DXF TEXT/MTEXT or PDF text coordinates, merging multi-word nearby tokens."""
+def detect_rooms(
+    plan: LoadedPlan,
+    exclusions: Optional[List[ExclusionZone]] = None,
+    use_ocr_fallback: bool = False,
+) -> List[RoomZone]:
+    """Detect rooms from DXF TEXT/MTEXT or PDF text coordinates, merging multi-word nearby tokens.
+    When `use_ocr_fallback=True` and native text yields < 2 rooms (e.g., stroke-rendered DXFs),
+    runs the pluggable offline OCR adapter over text-like layers.
+    """
     text_segs = [s for s in plan.segments if s.kind == "text" and s.points and s.text.strip()]
     xmin, ymin, xmax, ymax = plan.bounds
     span = max(xmax - xmin, ymax - ymin, 1.0)
@@ -185,6 +192,16 @@ def detect_rooms(plan: LoadedPlan, exclusions: Optional[List[ExclusionZone]] = N
         if name_counts[r.name] > 1:
             seen_idx[r.name] = seen_idx.get(r.name, 0) + 1
             r.name = f"{r.name} {seen_idx[r.name]}"
+
+    if use_ocr_fallback and len(rooms) < 2:
+        try:
+            from ocr_adapter import recognize_rooms_ocr
+            ocr_rooms, _raw_cnt = recognize_rooms_ocr(plan, exclusions=exclusions)
+            for oroom in ocr_rooms:
+                if not any(math.hypot(oroom.x - r.x, oroom.y - r.y) < dedup_r for r in rooms):
+                    rooms.append(oroom)
+        except Exception:
+            pass
 
     return rooms
 
