@@ -42,6 +42,7 @@ from PyQt6.QtWidgets import (
     QGraphicsSimpleTextItem,
     QGraphicsView,
     QInputDialog,
+    QLabel,
     QVBoxLayout,
 )
 
@@ -65,6 +66,7 @@ from models import (
 from cad_loader import LoadedPlan
 from detectors import find_nearest_room
 from survey_parser import classify_survey_room_category
+from survey_placer import build_zone_choices
 from auto_router import recompute_all_auto_cables, update_cables_for_moved_device
 from symbols import CABLE_CATALOG, SYMBOL_CATALOG, find_asset_file, hex_to_rgb255
 
@@ -111,52 +113,86 @@ ROOM_CATEGORIES: List[str] = [
 
 
 class RoomNameDialog(QDialog):
-    """Quick dialog for naming a manually highlighted room boundary (rect or polygon)."""
+    """Dialog for naming a highlighted room zone.
+
+    When a Survey Sheet is loaded (`extra_suggestions` is non-empty), the dropdown is
+    strictly locked to the finite list of zones from the active Survey Sheet floor,
+    marking already-assigned zones clearly. Otherwise falls back to editable presets.
+    """
 
     def __init__(
         self,
         default_name: str = "",
         default_category: str = "",
         extra_suggestions: Optional[List[str]] = None,
+        assigned_names: Optional[List[str]] = None,
         parent=None,
     ):
         super().__init__(parent)
         self.setWindowTitle("Name Highlighted Room Zone")
-        self.setMinimumWidth(360)
+        self.setMinimumWidth(380)
+
+        self._survey_mode = bool(extra_suggestions and any(s.strip() for s in extra_suggestions))
+        choices, default_idx = build_zone_choices(
+            list(extra_suggestions or []),
+            list(assigned_names or []),
+            current_name=default_name,
+        )
 
         lay = QVBoxLayout(self)
+        if self._survey_mode:
+            assigned_cnt = sum(1 for _lbl, _raw, is_asg in choices if is_asg)
+            note = QLabel(f"Survey Sheet Zones (finite list — {assigned_cnt}/{len(choices)} assigned)")
+            note.setStyleSheet("font-weight: 600; color: #EB622E; padding-bottom: 4px;")
+            lay.addWidget(note)
+
         form = QFormLayout()
 
         self.cmb_name = QComboBox()
-        self.cmb_name.setEditable(True)
-        seen = set()
-        for nm in list(extra_suggestions or []) + STANDARD_ROOM_PRESETS:
-            if nm and nm.lower() not in seen:
-                self.cmb_name.addItem(nm)
-                seen.add(nm.lower())
-        if default_name:
-            self.cmb_name.setCurrentText(default_name)
+        self.cmb_name.setEditable(not self._survey_mode)
+        for idx, (display_label, raw_name, _is_assigned) in enumerate(choices):
+            self.cmb_name.addItem(display_label)
+            self.cmb_name.setItemData(idx, raw_name)
+
+        if self._survey_mode:
+            if 0 <= default_idx < self.cmb_name.count():
+                self.cmb_name.setCurrentIndex(default_idx)
         else:
-            self.cmb_name.setCurrentIndex(0)
-        self.cmb_name.lineEdit().selectAll()
+            if default_name:
+                self.cmb_name.setCurrentText(default_name)
+            elif self.cmb_name.count() > 0:
+                self.cmb_name.setCurrentIndex(0)
+            le = self.cmb_name.lineEdit()
+            if le is not None:
+                le.selectAll()
         form.addRow("Room Name:", self.cmb_name)
 
         self.cmb_cat = QComboBox()
         self.cmb_cat.addItems(ROOM_CATEGORIES)
-        init_cat = default_category or classify_survey_room_category(self.cmb_name.currentText())
+        raw_cur = self._current_raw_name()
+        init_cat = default_category or classify_survey_room_category(raw_cur)
         if init_cat in ROOM_CATEGORIES:
             self.cmb_cat.setCurrentText(init_cat)
         form.addRow("Room Category:", self.cmb_cat)
 
         lay.addLayout(form)
 
-        # Auto-update category while typing room name
-        self.cmb_name.currentTextChanged.connect(self._auto_category)
+        # Auto-update category when selecting or typing room name
+        self.cmb_name.currentIndexChanged.connect(lambda _i: self._auto_category(self._current_raw_name()))
+        self.cmb_name.currentTextChanged.connect(lambda _t: self._auto_category(self._current_raw_name()))
 
         btns = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         btns.accepted.connect(self.accept)
         btns.rejected.connect(self.reject)
         lay.addWidget(btns)
+
+    def _current_raw_name(self) -> str:
+        if self._survey_mode:
+            data = self.cmb_name.currentData()
+            if data:
+                return str(data).strip()
+        txt = self.cmb_name.currentText().strip()
+        return txt.replace("  [assigned]", "").strip()
 
     def _auto_category(self, txt: str) -> None:
         cat = classify_survey_room_category(txt)
@@ -164,7 +200,7 @@ class RoomNameDialog(QDialog):
             self.cmb_cat.setCurrentText(cat)
 
     def result_values(self) -> Tuple[str, str]:
-        return self.cmb_name.currentText().strip(), self.cmb_cat.currentText()
+        return self._current_raw_name(), self.cmb_cat.currentText()
 
 
 def _polygon_centroid(pts: List[Tuple[float, float]]) -> Tuple[float, float]:
@@ -997,7 +1033,14 @@ class FloorCanvasView(QGraphicsView):
         if not rm:
             return False
         sugg = self.room_name_suggestions_provider() if self.room_name_suggestions_provider else []
-        dlg = RoomNameDialog(default_name=rm.name, default_category=rm.category, extra_suggestions=sugg, parent=self)
+        assigned = [r.name for r in self.floor.rooms if r.source == "manual" and r.room_id != room_id]
+        dlg = RoomNameDialog(
+            default_name=rm.name,
+            default_category=rm.category,
+            extra_suggestions=sugg,
+            assigned_names=assigned,
+            parent=self,
+        )
         if dlg.exec() != QDialog.DialogCode.Accepted:
             return False
         name, cat = dlg.result_values()
@@ -1219,7 +1262,14 @@ class FloorCanvasView(QGraphicsView):
                 break
 
         sugg = self.room_name_suggestions_provider() if self.room_name_suggestions_provider else []
-        dlg = RoomNameDialog(default_name=default_name, default_category=default_cat, extra_suggestions=sugg, parent=self)
+        assigned = [r.name for r in self.floor.rooms if r.source == "manual"]
+        dlg = RoomNameDialog(
+            default_name=default_name,
+            default_category=default_cat,
+            extra_suggestions=sugg,
+            assigned_names=assigned,
+            parent=self,
+        )
         if dlg.exec() != QDialog.DialogCode.Accepted:
             return
         name, cat = dlg.result_values()

@@ -2,6 +2,26 @@
 
 All notable changes to the **Arc CAD Automation Mapper** (formerly NexGen CAD Automation Mapper) PyQt6 plugin are documented in this file.
 
+## [2.1.0] - 2027-01-01
+### Added
+- **3D White-Wall Extrusion Preview (`preview_3d.py`, `main_window.py`):**
+  - Added pure-data (zero PyQt6) `build_3d_scene_data()` and `export_3d_preview_html()` converting detected walls, `outer_wall_polygon` floor slab, tinted `RoomZone` floor plates, doorway openings with header lintels, and placed smart-home devices at real-world mounting heights (`1.40m` UI, `0.35m` flood/valves, ceiling sensors/CCTV/APs/speakers, `1.50m` panels/racks).
+  - Self-contained interactive HTML viewer with **Three.js WebGL** (soft shadows + OrbitControls) plus an **automatic zero-dependency HTML5 Canvas 3D fallback** (orbit/zoom offline without WebGL), wall-height slider (`2.2m–4.5m`), and visibility toggles (Interior Walls, Zones & Labels, Smart Devices, Crisp Edges).
+  - Added **`3D View`** toolbar button right next to `Export PDF` (`on_open_3d_preview()`), auto-running wall detection if walls haven't been detected yet.
+- **GitHub Actions CI/CD Pipeline (`.github/workflows/ci.yml`):**
+  - Runs on every push/PR (`master`/`main`) and version tags (`v*`): installs `tesseract-ocr` and core dependencies, runs `python3 -m py_compile *.py`, and executes `pytest -v tests/`.
+  - On `v*` tags, extracts the matching section from `CHANGELOG.md` and automatically publishes/updates the GitHub Release.
+- **Self-Contained CI Test Suite (`tests/test_ci_v21.py`):**
+  - Tests finite Survey Sheet zone logic (`build_zone_choices`), 3D wall extrusion & doorway lintel cutouts, synthetic DXF bulge recovery + ELV routing + vector PDF export, and smoke-tests non-empty quotation PDFs in `tests/Collection/`.
+
+### Changed
+- **Finite Survey-Sheet Zone List (`survey_placer.py`, `canvas_widget.py`, `main_window.py`):**
+  - Added pure-data `build_zone_choices()` helper and updated `RoomNameDialog` so when a Survey Sheet is loaded, the **Room Name** dropdown is strictly locked (`setEditable(False)`) to the finite list of zones from the selected Survey Sheet floor — with NO generic presets mixed in.
+  - Marks already-assigned zones with `  [assigned]` (preserving multiplicity for duplicate names like two `toilet` rows), displays an assigned counter header (`X/Y assigned`), auto-selects the next unassigned zone, and stores clean raw room names in item data.
+  - Updated `_survey_room_suggestions()` to prioritize the currently selected Survey Floor in the Survey tab dropdown (`cmb_survey_tab_floor`), falling back to tab-name matching.
+- **Zero-PyQt6 Invariant (`tests/test_golden_samples.py`):**
+  - Added `preview_3d.py` to AST zero-PyQt6 core isolation test.
+
 ## [2.0.0] - 2027-01-01
 ### Architectural Choices (POC Iteration 1)
 - **Q1 — Rack Aggregation:** NVR, Storage HDD, and PoE Switch aggregate into a single `network_rack` symbol on the floor plan (mirroring `ha_panel`), while `nvr` and `poe_switch` remain individually available in `SYMBOL_CATALOG`.

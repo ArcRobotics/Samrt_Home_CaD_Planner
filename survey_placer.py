@@ -237,3 +237,92 @@ def apply_survey_floor_deterministic(
         report.placed_devices += 1
 
     return report
+
+
+STANDARD_ROOM_PRESETS: List[str] = [
+    "Master Bedroom",
+    "Bedroom 1",
+    "Bedroom 2",
+    "Bedroom 3",
+    "Reception",
+    "Living Room",
+    "Dining Room",
+    "Kitchen",
+    "Bathroom 1",
+    "Guest Bathroom",
+    "Master Bathroom",
+    "Corridor",
+    "Lobby",
+    "Entrance",
+    "Dressing",
+    "Office",
+    "Terrace",
+    "Laundry",
+    "Stairs",
+]
+
+
+def build_zone_choices(
+    survey_rooms: List[str],
+    assigned_names: Optional[List[str]] = None,
+    current_name: str = "",
+) -> Tuple[List[Tuple[str, str, bool]], int]:
+    """Build zone dropdown choices for RoomNameDialog.
+
+    When `survey_rooms` is non-empty (Survey Sheet loaded):
+      - Returns ONLY the finite Survey Sheet room list (NO generic presets appended).
+      - Tracks multiplicity for duplicate names (e.g. two 'toilet' rows) using remaining assigned counts.
+      - Marks already-assigned entries with '  [assigned]' (except `current_name` when renaming).
+      - Returns `(choices, default_index)` where each choice is `(display_label, raw_name, is_assigned)`.
+
+    When `survey_rooms` is empty:
+      - Falls back to `STANDARD_ROOM_PRESETS` as `(name, name, False)`.
+    """
+    cleaned_survey = [nm.strip() for nm in (survey_rooms or []) if nm and nm.strip()]
+    if not cleaned_survey:
+        presets = [(nm, nm, False) for nm in STANDARD_ROOM_PRESETS]
+        default_idx = 0
+        if current_name:
+            cur_low = current_name.strip().lower()
+            for i, (_lbl, raw, _asg) in enumerate(presets):
+                if raw.lower() == cur_low:
+                    default_idx = i
+                    break
+        return presets, default_idx
+
+    # Count how many times each room name is already assigned to other manual zones
+    assigned_counts: Dict[str, int] = {}
+    for aname in (assigned_names or []):
+        key = (aname or "").strip().lower()
+        if key:
+            assigned_counts[key] = assigned_counts.get(key, 0) + 1
+
+    # Track total occurrences so duplicate names can show e.g. 'toilet' -> 'toilet' / 'toilet' clearly
+    choices: List[Tuple[str, str, bool]] = []
+    cur_low = (current_name or "").strip().lower()
+    current_match_idx: Optional[int] = None
+    first_unassigned_idx: Optional[int] = None
+
+    for idx, raw_name in enumerate(cleaned_survey):
+        key = raw_name.lower()
+        rem = assigned_counts.get(key, 0)
+        is_assigned = rem > 0
+        if rem > 0:
+            assigned_counts[key] = rem - 1
+            display = f"{raw_name}  [assigned]"
+        else:
+            display = raw_name
+            if first_unassigned_idx is None:
+                first_unassigned_idx = idx
+        if cur_low and key == cur_low and current_match_idx is None:
+            current_match_idx = idx
+        choices.append((display, raw_name, is_assigned))
+
+    if current_match_idx is not None:
+        default_idx = current_match_idx
+    elif first_unassigned_idx is not None:
+        default_idx = first_unassigned_idx
+    else:
+        default_idx = 0
+    return choices, default_idx
+

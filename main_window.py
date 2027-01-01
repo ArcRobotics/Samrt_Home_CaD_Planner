@@ -415,7 +415,7 @@ class AutoPlacementDialog(QDialog):
 class ArcCadMapperWindow(QMainWindow):
     def __init__(self, theme: str = "dark"):
         super().__init__()
-        self.setWindowTitle("Arc CAD Automation Mapper v2.0.0")
+        self.setWindowTitle("Arc CAD Automation Mapper v2.1.0")
         self.resize(1620, 940)
 
         self.theme_mode = "dark" if theme.lower() != "light" else "light"
@@ -523,6 +523,7 @@ class ArcCadMapperWindow(QMainWindow):
         tb.addWidget(self.cmb_page_size)
         add_btn("Export PDF", self.on_export_active_pdf, obj_name="PrimaryBtn")
         add_btn("All PDF", self.on_export_all_pdf)
+        add_btn("3D View", self.on_open_3d_preview, obj_name="AccentBtn")
         self.btn_theme = add_btn("Light", self.on_toggle_theme)
 
     def _build_main_layout(self) -> None:
@@ -1012,8 +1013,12 @@ class ArcCadMapperWindow(QMainWindow):
         return w if isinstance(w, FloorCanvasView) else None
 
     def _survey_room_suggestions(self) -> List[str]:
-        if not self.survey_data:
+        if not self.survey_data or not self.survey_data.floors:
             return []
+        if hasattr(self, "cmb_survey_tab_floor"):
+            idx = self.cmb_survey_tab_floor.currentIndex()
+            if 0 <= idx < len(self.survey_data.floors):
+                return [rm.room_name for rm in self.survey_data.floors[idx].rooms]
         v = self.active_view()
         if not v:
             return []
@@ -2287,7 +2292,7 @@ class ArcCadMapperWindow(QMainWindow):
         if not path:
             return
         payload = {
-            "version": "2.0.0",
+            "version": "2.1.0",
             "metadata": self.meta.__dict__,
             "quote_items": [q.to_dict() for q in self.quote_items],
             "survey_data": self.survey_data.to_dict() if self.survey_data else None,
@@ -2372,6 +2377,47 @@ class ArcCadMapperWindow(QMainWindow):
             QMessageBox.information(self, "Export Complete", f"Exported {len(pairs)} floor sheets to:\n{path}")
         except Exception as exc:
             QMessageBox.critical(self, "Export Error", str(exc))
+
+    def on_open_3d_preview(self) -> None:
+        """Export an interactive 3D white-wall preview HTML and open it in the default browser."""
+        import tempfile
+        import webbrowser
+        from pathlib import Path
+        from preview_3d import export_3d_preview_html
+
+        view = self.active_view()
+        if not view:
+            return
+        if not view.floor.walls and view.plan:
+            walls, outer_poly = detect_walls_and_outer_envelope(
+                view.plan,
+                doors=view.floor.doors,
+                min_thickness_override=self.spn_wall_tmin.value(),
+                max_thickness_override=self.spn_wall_tmax.value(),
+                hidden_layers=view.floor.hidden_layers,
+                exclusions=view.floor.exclusions,
+            )
+            view.floor.walls = walls
+            view.floor.outer_wall_polygon = outer_poly
+            view.rebuild_scene()
+
+        safe_proj = (self.meta.project_name or "Arc").replace(" ", "_")
+        safe_fl = view.floor.name.replace(" ", "_")
+        out_path = os.path.join(tempfile.gettempdir(), f"Arc_{safe_proj}_{safe_fl}_3D.html")
+        try:
+            export_3d_preview_html(
+                view.floor,
+                out_path,
+                project_name=self.meta.project_name or "Arc",
+                wall_height_m=3.0,
+                theme_mode=self.theme_mode,
+            )
+            webbrowser.open(Path(out_path).as_uri())
+            self.lbl_status.setText(
+                f"Opened 3D White-Wall Preview: {out_path} ({len(view.floor.walls)} walls, {len(view.floor.rooms)} zones)."
+            )
+        except Exception as exc:
+            QMessageBox.critical(self, "3D Preview Error", str(exc))
 
 
 # Backwards-compatibility alias
