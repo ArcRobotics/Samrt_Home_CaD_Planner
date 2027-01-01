@@ -2,6 +2,23 @@
 
 All notable changes to the **Arc CAD Automation Mapper** (formerly NexGen CAD Automation Mapper) PyQt6 plugin are documented in this file.
 
+## [2.5.0] - 2027-01-01
+### Fixed
+- **Borderless DXF & Multi-Segment Wall Detection (`wall_detector.py`):**
+  - Restricted geometric sheet-rim / full-sheet border line rejection strictly to PDF sources (and raised the full-sheet divider threshold from `84%` to `95%`), preventing continuous outer walls on borderless DXF floor plans from being deleted.
+  - Replaced single-partner `best_j` pairing with **interval-covering multi-partner pairing** (`_subtract_intervals()`), prioritizing tightest true wall thicknesses first so one continuous wall line can pair with multiple disjoint opposite room segments without creating cross-shaft double walls.
+  - Excluded `DOORS` / `WINDOWS` opening layers from wall pairing (preventing door leaves and glazing hairlines from becoming fake walls or inflating `active_bounds` with off-plan window details) while still adding nearby `WINDOWS` segments to `facade_seal` for accurate `outer_wall_polygon` extraction.
+  - Removed the `16`-vertex `LWPOLYLINE` cap and expanded default `t_max` to `0.032 * active_span` so longer multi-vertex wall polylines and compact structural columns detect cleanly.
+- **3D WebGL Loading & Offline Canvas 3D Wall Geometry (`preview_3d.py`):**
+  - Added `<script type="importmap">` mapping `three` and `three/addons/` so `OrbitControls.js` resolves properly in browsers and **Three.js WebGL** activates reliably instead of falling back silently.
+  - Fixed CCW outward winding on all 5 faces of `wallBoxFaces()`, added exact screen-space backface culling (`signedArea >= 0`) and slight top-cap depth bias in `renderFallback()`, and stroked outer perimeter edges of sliced wall top caps to eliminate gray slice stripes and inverted walls.
+- **Mnemonic Underscore Titles (`main_window.py`):** Escaped `&` as `&&` in `CollapsibleSection` headers and `QGroupBox` titles (`Standard, Survey && Statistics Icons`, `Cable Routing && Automatic Callouts`, `Component Sizing && Symbol Engine`).
+
+### Added
+- **3D WebGL Room Labels (`preview_3d.py`):** Added floating 2D `CanvasTexture` `THREE.Sprite` room labels inside `zoneGroup` so room names display in WebGL mode when `Zones & Labels` is enabled.
+- **Collapsible & Scrollable Left Panel (`main_window.py`, `theme.py`):** Added reusable `CollapsibleSection` widget styled in both Dark and Light themes (`QToolButton#CollapsibleHeader`, `QFrame#CollapsibleBody`, `QScrollArea`) and wrapped the `Rooms, Layers & Detection` tab in a vertical `QScrollArea` with 4 collapsible sections (`Exclusion Areas` collapsed by default), usable minimum heights for `self.lst_layers` (`130px`) and Door/Wall spinboxes (`24px`), and bottom packing stretch.
+- **Self-Contained v2.5.0 Test Suite (`tests/test_ci_v25.py`):** Covers borderless multi-segment wall pairing with opening-layer filtering, `Partment_No34.dxf` regression checks, 3D importmap + `THREE.Sprite` + backface culling checks, and `CollapsibleSection` / `QScrollArea` AST & theme QSS checks.
+
 ## [2.4.0] - 2027-01-01
 ### Added
 - **Pure-Data Key Mapping Engine (`keybindings.py`):** Added zero-PyQt6 configurable shortcut catalog (`ACTION_SPECS`, 19 conflict-free actions across 4 categories), canonical sequence normalization (`normalize_key_sequence()`), conflict detection (`find_conflicts()`), alias matching (`match_action()`), and per-user JSON persistence (`~/.arc_cad_mapper_keys.json`).

@@ -40,6 +40,15 @@ WALL_LAYER_TOKENS = (
 )
 
 
+OPENING_LAYER_TOKENS = (
+    "door", "doors", "window", "windows", "glaz", "glass", "shutter",
+)
+
+WINDOW_LAYER_TOKENS = (
+    "window", "windows", "glaz", "glass",
+)
+
+
 def _is_clutter_layer(layer: str) -> bool:
     low = (layer or "").lower()
     if any(w in low for w in WALL_LAYER_TOKENS):
@@ -52,6 +61,20 @@ def _is_explicit_wall_layer(layer: str) -> bool:
     return any(w in low for w in WALL_LAYER_TOKENS)
 
 
+def _is_opening_layer(layer: str) -> bool:
+    low = (layer or "").lower()
+    if _is_explicit_wall_layer(low):
+        return False
+    return any(tok in low for tok in OPENING_LAYER_TOKENS)
+
+
+def _is_window_layer(layer: str) -> bool:
+    low = (layer or "").lower()
+    if _is_explicit_wall_layer(low):
+        return False
+    return any(tok in low for tok in WINDOW_LAYER_TOKENS)
+
+
 def _is_colorful_annotation_color(col: Tuple[int, int, int]) -> bool:
     """Detect saturated orange/red/green annotation/dimension/plant strokes in CAD PDFs (black/gray walls are neutral)."""
     r, g, b = col
@@ -62,9 +85,9 @@ def _extract_raw_segments(
     plan: LoadedPlan,
     hidden_layers: Optional[List[str]] = None,
     exclusions: Optional[List[ExclusionZone]] = None,
-) -> Tuple[List[Tuple[float, float, float, float, str, float]], Tuple[float, float, float, float], bool]:
+) -> Tuple[List[Tuple[float, float, float, float, str, float]], Tuple[float, float, float, float], bool, List[Tuple[float, float, float, float]]]:
     """Return filtered architectural straight segments (x0, y0, x1, y1, layer, lineweight),
-    active geometry bounds, and whether distinct thick wall lineweights were detected.
+    active geometry bounds, whether distinct thick wall lineweights were detected, and facade seal segments.
     """
     hidden = set(hidden_layers or [])
     legend_x = _estimate_legend_x_cutoff(plan)
@@ -74,7 +97,22 @@ def _extract_raw_segments(
     full_span = max(pw, ph)
 
     all_segs: List[Tuple[float, float, float, float, str, float, Tuple[int, int, int]]] = []
+    window_segs: List[Tuple[float, float, float, float]] = []
     min_seg_len = full_span * 0.0025
+
+    def _is_pdf_border(ax: float, ay: float, bx: float, by: float) -> bool:
+        if plan.source_type != "pdf":
+            return False
+        dx, dy = abs(bx - ax), abs(by - ay)
+        if dy <= ph * 0.006 and (max(ay, by) <= py0 + ph * 0.015 or min(ay, by) >= py1 - ph * 0.015):
+            return True
+        if dx <= pw * 0.006 and (max(ax, bx) <= px0 + pw * 0.009 or min(ax, bx) >= px1 - pw * 0.009):
+            return True
+        if dx >= pw * 0.95 and dy <= ph * 0.008:
+            return True
+        if dy >= ph * 0.95 and dx <= pw * 0.008:
+            return True
+        return False
 
     def _maybe_collect(ax: float, ay: float, bx: float, by: float, layer: str, lw: float, col: Tuple[int, int, int]) -> None:
         L = math.hypot(bx - ax, by - ay)
@@ -85,16 +123,12 @@ def _extract_raw_segments(
             return
         if _point_in_exclusions(mx, my, exclusions):
             return
-        # Reject outer drawing sheet frame/border segments along the sheet rim (even if split at title block!)
-        dx, dy = abs(bx - ax), abs(by - ay)
-        if dy <= ph * 0.006 and (max(ay, by) <= py0 + ph * 0.015 or min(ay, by) >= py1 - ph * 0.015):
+        if _is_pdf_border(ax, ay, bx, by):
             return
-        if dx <= pw * 0.006 and (max(ax, bx) <= px0 + pw * 0.009 or min(ax, bx) >= px1 - pw * 0.009):
+        if _is_window_layer(layer):
+            window_segs.append((ax, ay, bx, by))
             return
-        # Reject full-sheet border or title-block divider lines spanning >= 84% of sheet width/height at ANY position
-        if dx >= pw * 0.84 and dy <= ph * 0.008:
-            return
-        if dy >= ph * 0.84 and dx <= pw * 0.008:
+        if _is_opening_layer(layer):
             return
         all_segs.append((ax, ay, bx, by, layer, lw, col))
 
@@ -104,7 +138,7 @@ def _extract_raw_segments(
         if seg.kind == "line" and len(seg.points) == 2:
             (x0, y0), (x1, y1) = seg.points
             _maybe_collect(x0, y0, x1, y1, seg.layer, seg.lineweight, seg.color)
-        elif seg.kind == "polyline" and 2 <= len(seg.points) <= 16:
+        elif seg.kind == "polyline" and len(seg.points) >= 2:
             for i in range(len(seg.points) - 1):
                 x0, y0 = seg.points[i]
                 x1, y1 = seg.points[i + 1]
@@ -146,7 +180,13 @@ def _extract_raw_segments(
         ab = (xs_s[lo], ys_s[lo], xs_s[hi], ys_s[hi])
     else:
         ab = (min(xs), min(ys), max(xs), max(ys))
-    # Non-dimension medium/heavy neutral architectural lines (>= 1.8% span) used ONLY to seal facade windows for outer envelope
+
+    active_span = max(ab[2] - ab[0], ab[3] - ab[1], 1.0)
+    win_pad = active_span * 0.08
+    ab_wx0, ab_wy0, ab_wx1, ab_wy1 = ab[0] - win_pad, ab[1] - win_pad, ab[2] + win_pad, ab[3] + win_pad
+
+    # Non-dimension medium/heavy neutral architectural lines (>= 1.8% span) + nearby window-layer lines
+    # used ONLY to seal facade windows for outer envelope
     seal_min = full_span * 0.018
     facade_seal = [
         (s[0], s[1], s[2], s[3])
@@ -155,6 +195,10 @@ def _extract_raw_segments(
         and (s[5] >= 0.30 if has_distinct_lw else True)
         and math.hypot(s[2] - s[0], s[3] - s[1]) >= seal_min
     ]
+    for wx0, wy0, wx1, wy1 in window_segs:
+        wmx, wmy = 0.5 * (wx0 + wx1), 0.5 * (wy0 + wy1)
+        if ab_wx0 <= wmx <= ab_wx1 and ab_wy0 <= wmy <= ab_wy1:
+            facade_seal.append((wx0, wy0, wx1, wy1))
     return raw, ab, has_distinct_lw, facade_seal
 
 
@@ -498,6 +542,33 @@ def _build_grid_envelope(
     return room_barrier, clean_exterior, footprint, gw, gh, scale, ox, oy
 
 
+def _subtract_intervals(
+    a: float, b: float, covered: List[Tuple[float, float]], margin: float = 0.0
+) -> List[Tuple[float, float]]:
+    """Return uncovered sub-intervals of `[a, b]` after subtracting `covered` spans."""
+    if b <= a:
+        return []
+    if not covered:
+        return [(a, b)]
+    clipped = sorted(
+        (max(a, ca - margin), min(b, cb + margin))
+        for ca, cb in covered
+        if cb + margin > a and ca - margin < b
+    )
+    if not clipped:
+        return [(a, b)]
+    out: List[Tuple[float, float]] = []
+    cur = a
+    for ca, cb in clipped:
+        if ca > cur:
+            out.append((cur, ca))
+        if cb > cur:
+            cur = cb
+    if cur < b:
+        out.append((cur, b))
+    return out
+
+
 def detect_walls_and_outer_envelope(
     plan: LoadedPlan,
     doors: Optional[List[DoorMarker]] = None,
@@ -515,7 +586,7 @@ def detect_walls_and_outer_envelope(
     active_span = max(ax1 - ax0, ay1 - ay0, 1.0)
 
     t_min = min_thickness_override if min_thickness_override > 0 else active_span * 0.0022
-    t_max = max_thickness_override if max_thickness_override > 0 else active_span * 0.022
+    t_max = max_thickness_override if max_thickness_override > 0 else active_span * 0.032
     if t_max <= t_min:
         t_max = t_min * 4.0
 
@@ -564,52 +635,69 @@ def detect_walls_and_outer_envelope(
                         stripe_counts[i] += 1
                         stripe_counts[j] += 1
 
-        paired_flags = [False] * m
-        for i in range(m):
-            ni, ui0, ui1, lyi, Li, lwi = proj[i]
-            # Reject dense hatch stripes (closets, diagonal bed/column fills)
-            ang_mod90 = min(rep[5] % 90.0, 90.0 - (rep[5] % 90.0))
-            is_diagonal_bin = ang_mod90 > 12.0
-            if (stripe_counts[i] >= 4 and Li < active_span * 0.085) or (is_diagonal_bin and stripe_counts[i] >= 2 and Li < active_span * 0.14):
-                continue
+        ang_mod90 = min(rep[5] % 90.0, 90.0 - (rep[5] % 90.0))
+        is_diagonal_bin = ang_mod90 > 12.0
 
-            best_j = -1
-            best_score = -1.0
+        def _is_hatch_stripe(idx: int) -> bool:
+            li = proj[idx][4]
+            return (stripe_counts[idx] >= 4 and li < active_span * 0.085) or (
+                is_diagonal_bin and stripe_counts[idx] >= 2 and li < active_span * 0.14
+            )
+
+        # Interval-covering multi-partner pairing: prioritize tightest true wall gaps first,
+        # allowing one long continuous wall line to pair with multiple disjoint opposite segments.
+        pair_candidates: List[Tuple[float, int, int, float, float, float]] = []
+        for i in range(m):
+            if _is_hatch_stripe(i):
+                continue
+            ni, ui0, ui1, lyi, _Li, lwi = proj[i]
             for j in range(i + 1, m):
-                nj, uj0, uj1, lyj, Lj, lwj = proj[j]
+                nj, uj0, uj1, lyj, _Lj, lwj = proj[j]
                 gap = nj - ni
                 if gap > t_max:
                     break
-                if gap < t_min:
-                    continue
-                if (stripe_counts[j] >= 4 and Lj < active_span * 0.085) or (is_diagonal_bin and stripe_counts[j] >= 2 and Lj < active_span * 0.14):
+                if gap < t_min or _is_hatch_stripe(j):
                     continue
                 ov0 = max(ui0, uj0)
                 ov1 = min(ui1, uj1)
                 ov = ov1 - ov0
-                if ov < max(min_wall_len, gap * 1.25):
+                min_ov = max(min_wall_len * 0.85, gap * 1.10)
+                if ov < min_ov:
                     continue
                 wall_bonus = 1.35 if (_is_explicit_wall_layer(lyi) or _is_explicit_wall_layer(lyj)) else 1.0
                 lw_bonus = 1.25 if (lwi >= 0.45 and lwj >= 0.45) else 1.0
-                score = (ov / (gap + t_min)) * wall_bonus * lw_bonus
-                if score > best_score:
-                    best_score = score
-                    best_j = j
+                score = (wall_bonus * lw_bonus * (ov ** 0.35)) / (gap + t_min * 0.6)
+                pair_candidates.append((score, i, j, ov0, ov1, gap))
 
-            if best_j >= 0:
-                nj, uj0, uj1, lyj, _Lj, _lwj = proj[best_j]
-                gap = nj - ni
-                ov0 = max(ui0, uj0)
-                ov1 = min(ui1, uj1)
-                mid_n = 0.5 * (ni + nj)
-                wx0 = ov0 * ux + mid_n * nx
-                wy0 = ov0 * uy + mid_n * ny
-                wx1 = ov1 * ux + mid_n * nx
-                wy1 = ov1 * uy + mid_n * ny
-                conf = 0.94 if (_is_explicit_wall_layer(lyi) or _is_explicit_wall_layer(lyj) or has_distinct_lw) else 0.84
+        pair_candidates.sort(key=lambda it: it[0], reverse=True)
+        covered: List[List[Tuple[float, float]]] = [[] for _ in range(m)]
+        paired_flags = [False] * m
+        sub_margin = max(1e-4, active_span * 0.0005)
+
+        for _score, i, j, ov0, ov1, gap in pair_candidates:
+            ni, _ui0, _ui1, lyi, _Li, _lwi = proj[i]
+            nj, _uj0, _uj1, lyj, _Lj, _lwj = proj[j]
+            rem = _subtract_intervals(ov0, ov1, covered[i], margin=sub_margin)
+            if not rem:
+                continue
+            rem2: List[Tuple[float, float]] = []
+            for sa, sb in rem:
+                rem2.extend(_subtract_intervals(sa, sb, covered[j], margin=sub_margin))
+            min_ov = max(min_wall_len * 0.85, gap * 1.10)
+            mid_n = 0.5 * (ni + nj)
+            conf = 0.94 if (_is_explicit_wall_layer(lyi) or _is_explicit_wall_layer(lyj) or has_distinct_lw) else 0.84
+            for sa, sb in rem2:
+                if sb - sa < min_ov:
+                    continue
+                wx0 = sa * ux + mid_n * nx
+                wy0 = sa * uy + mid_n * ny
+                wx1 = sb * ux + mid_n * nx
+                wy1 = sb * uy + mid_n * ny
                 raw_wall_candidates.append((wx0, wy0, wx1, wy1, gap, lyi, conf))
+                covered[i].append((sa, sb))
+                covered[j].append((sa, sb))
                 paired_flags[i] = True
-                paired_flags[best_j] = True
+                paired_flags[j] = True
 
         # Keep unpaired long segments on explicit wall layers OR heavy structural lineweights (>= 0.65 pt)
         for i in range(m):

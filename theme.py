@@ -306,4 +306,36 @@ QKeySequenceEdit {{
     border-radius: 4px;
     padding: 3px 6px;
 }}
+QScrollArea {{
+    background-color: transparent;
+    border: none;
+}}
+QScrollArea > QWidget > QWidget {{
+    background-color: transparent;
+}}
+QToolButton#CollapsibleHeader {{
+    background-color: {t["bg_subcard"]};
+    color: {accent_text};
+    border: 1px solid {t["border_default"]};
+    border-radius: 5px;
+    padding: 6px 8px;
+    font-weight: 700;
+    text-align: left;
+}}
+QToolButton#CollapsibleHeader:hover {{
+    background-color: {t["bg_card"]};
+    border-color: {t["border_focus"]};
+}}
+QToolButton#CollapsibleHeader:checked {{
+    border-bottom-left-radius: 0px;
+    border-bottom-right-radius: 0px;
+    border-bottom-color: transparent;
+}}
+QFrame#CollapsibleBody {{
+    background-color: {t["bg_card"]};
+    border: 1px solid {t["border_default"]};
+    border-top: none;
+    border-bottom-left-radius: 5px;
+    border-bottom-right-radius: 5px;
+}}
 """

@@ -774,6 +774,14 @@ _VIEWER_HTML_TEMPLATE = """<!DOCTYPE html>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>__TITLE__</title>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
 <style>
   * { box-sizing: border-box; }
   body {
@@ -1410,7 +1418,8 @@ function wallBoxFaces(w, hScale) {
   const L = Math.hypot(dx, dz);
   if (L < 1e-4) return [];
   const ux = dx / L, uz = dz / L;
-  const nx = -uz * (w.thickness * 0.5), nz = ux * (w.thickness * 0.5);
+  const ht = w.thickness * 0.5;
+  const nx = -uz * ht, nz = ux * ht;
   const yBot = w.is_lintel ? Math.min(state.wallHeight - 0.12, w.y0) : w.y0;
   const yTop = w.is_sill ? Math.min(state.wallHeight - 0.15, w.y1) : (w.is_lintel ? state.wallHeight : Math.max(0.05, w.y1 * hScale));
   if (yTop <= yBot + 0.02) return [];
@@ -1431,11 +1440,15 @@ function wallBoxFaces(w, hScale) {
     const q2 = [p2[0], yTop, p2[2]];
     const q3 = [p3[0], yTop, p3[2]];
     const noSeam = nSlices > 1;
-    out.push({ pts: [p0, p1, q1, q0], fill: shadeRGB('#F8FAFC', -nx, 0.25, -nz, 1), stroke: edgeCol, noEdge: noSeam });
-    out.push({ pts: [p2, p3, q3, q2], fill: shadeRGB('#F8FAFC', nx, 0.25, nz, 1), stroke: edgeCol, noEdge: noSeam });
-    if (i === nSlices - 1) out.push({ pts: [p1, p2, q2, q1], fill: shadeRGB('#F8FAFC', ux, 0.25, uz, 1), stroke: edgeCol });
-    if (i === 0) out.push({ pts: [p3, p0, q0, q3], fill: shadeRGB('#F8FAFC', -ux, 0.25, -uz, 1), stroke: edgeCol });
-    out.push({ pts: [q0, q1, q2, q3], fill: '#FFFFFF', stroke: edgeCol, noEdge: noSeam });
+    // CCW outward winding verified: front-facing quads yield negative 2D signed area in projectPt
+    out.push({ pts: [p1, p0, q0, q1], fill: shadeRGB('#F8FAFC', -nx, 0.25, -nz, 1), stroke: edgeCol, noEdge: noSeam, cullBack: true });
+    out.push({ pts: [p3, p2, q2, q3], fill: shadeRGB('#F8FAFC', nx, 0.25, nz, 1), stroke: edgeCol, noEdge: noSeam, cullBack: true });
+    if (i === nSlices - 1) out.push({ pts: [p2, p1, q1, q2], fill: shadeRGB('#F8FAFC', ux, 0.25, uz, 1), stroke: edgeCol, cullBack: true });
+    if (i === 0) out.push({ pts: [p0, p3, q3, q0], fill: shadeRGB('#F8FAFC', -ux, 0.25, -uz, 1), stroke: edgeCol, cullBack: true });
+    out.push({
+      pts: [q0, q3, q2, q1], fill: '#FFFFFF', stroke: edgeCol, noEdge: noSeam,
+      cullBack: true, isTop: true, isFirstSlice: i === 0, isLastSlice: i === nSlices - 1,
+    });
   }
   return out;
 }
@@ -1602,7 +1615,18 @@ function renderFallback() {
     if (!state.showInterior && !w.is_outer) continue;
     for (const f of wallBoxFaces(w, hScale)) {
       const ppts = f.pts.map(pt => projectPt(pt[0], pt[1], pt[2], W, H, fovScale, state.yaw, state.pitch, state.zoom, distBase, 0.56, px, py));
-      faces.push({ ppts, fill: f.fill, stroke: f.stroke, avgD: (ppts[0].depth+ppts[1].depth+ppts[2].depth+ppts[3].depth)*0.25, edge: state.showEdges && !f.noEdge });
+      if (f.cullBack) {
+        const signedArea = (ppts[1].sx - ppts[0].sx) * (ppts[2].sy - ppts[0].sy) - (ppts[1].sy - ppts[0].sy) * (ppts[2].sx - ppts[0].sx);
+        if (signedArea >= 0) continue;
+      }
+      const bias = f.isTop ? 0.04 : 0;
+      faces.push({
+        ppts, fill: f.fill, stroke: f.stroke,
+        avgD: (ppts[0].depth + ppts[1].depth + ppts[2].depth + ppts[3].depth) * 0.25 - bias,
+        edge: state.showEdges && !f.noEdge,
+        topPerim: state.showEdges && !!f.isTop && !!f.noEdge,
+        isFirstSlice: !!f.isFirstSlice, isLastSlice: !!f.isLastSlice,
+      });
     }
   }
 
@@ -1671,7 +1695,18 @@ function renderFallback() {
     ctx.moveTo(f.ppts[0].sx, f.ppts[0].sy); ctx.lineTo(f.ppts[1].sx, f.ppts[1].sy);
     ctx.lineTo(f.ppts[2].sx, f.ppts[2].sy); ctx.lineTo(f.ppts[3].sx, f.ppts[3].sy);
     ctx.closePath(); ctx.fillStyle = f.fill; ctx.fill();
-    if (f.edge) { ctx.strokeStyle = f.stroke; ctx.lineWidth = f.lw || 0.65; ctx.stroke(); }
+    if (f.edge) {
+      ctx.strokeStyle = f.stroke; ctx.lineWidth = f.lw || 0.65; ctx.stroke();
+    } else if (f.topPerim) {
+      // Top cap outer perimeter only: [q0, q3, q2, q1] -> sides are (q3->q2) and (q1->q0)
+      ctx.strokeStyle = f.stroke; ctx.lineWidth = 0.7;
+      ctx.beginPath();
+      ctx.moveTo(f.ppts[1].sx, f.ppts[1].sy); ctx.lineTo(f.ppts[2].sx, f.ppts[2].sy);
+      ctx.moveTo(f.ppts[3].sx, f.ppts[3].sy); ctx.lineTo(f.ppts[0].sx, f.ppts[0].sy);
+      if (f.isFirstSlice) { ctx.moveTo(f.ppts[0].sx, f.ppts[0].sy); ctx.lineTo(f.ppts[1].sx, f.ppts[1].sy); }
+      if (f.isLastSlice) { ctx.moveTo(f.ppts[2].sx, f.ppts[2].sy); ctx.lineTo(f.ppts[3].sx, f.ppts[3].sy); }
+      ctx.stroke();
+    }
   }
 
   if (state.showDevices) {
@@ -1922,8 +1957,8 @@ resizeCanvas();
 <!-- Optional Three.js WebGL Upgrade (auto-falls back cleanly to Offline Canvas 3D if unavailable) -->
 <script type="module">
 try {
-  const THREE = await import('https://unpkg.com/three@0.160.0/build/three.module.js');
-  const { OrbitControls } = await import('https://unpkg.com/three@0.160.0/examples/jsm/controls/OrbitControls.js');
+  const THREE = await import('three');
+  const { OrbitControls } = await import('three/addons/controls/OrbitControls.js');
   const vp = document.getElementById('viewport');
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setSize(window.innerWidth, window.innerHeight);
@@ -2018,6 +2053,33 @@ try {
   }
 
   const zoneGroup = new THREE.Group();
+  function makeRoomLabelSprite(text) {
+    const c = document.createElement('canvas');
+    const g = c.getContext('2d');
+    const font = '700 28px Inter, Segoe UI, Arial, sans-serif';
+    g.font = font;
+    const tw = Math.ceil(g.measureText(text).width);
+    c.width = Math.max(64, tw + 28);
+    c.height = 46;
+    g.font = font;
+    g.fillStyle = 'rgba(15,23,42,0.78)';
+    g.fillRect(0, 0, c.width, c.height);
+    g.strokeStyle = 'rgba(235,98,46,0.55)';
+    g.lineWidth = 2;
+    g.strokeRect(1, 1, c.width - 2, c.height - 2);
+    g.fillStyle = '#F8FAFC';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText(text, c.width * 0.5, c.height * 0.52);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
+    const sp = new THREE.Sprite(mat);
+    const worldH = 0.42;
+    sp.scale.set(worldH * (c.width / c.height), worldH, 1);
+    sp.renderOrder = 20;
+    return sp;
+  }
   for (const z of SCENE.zones || []) {
     if (!z.polygon || z.polygon.length < 3) continue;
     const s = new THREE.Shape();
@@ -2025,6 +2087,11 @@ try {
     const geo = new THREE.ShapeGeometry(s); geo.rotateX(-Math.PI / 2);
     const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: z.color, transparent: true, opacity: 0.55 }));
     m.position.y = 0.015; zoneGroup.add(m);
+    if (z.name) {
+      const sp = makeRoomLabelSprite(String(z.name));
+      sp.position.set(z.cx || 0, 0.25, z.cz || 0);
+      zoneGroup.add(sp);
+    }
   }
   floorScene.add(zoneGroup);
 

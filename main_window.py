@@ -27,6 +27,7 @@ from PyQt6.QtWidgets import (
     QDoubleSpinBox,
     QFileDialog,
     QFormLayout,
+    QFrame,
     QGroupBox,
     QHBoxLayout,
     QHeaderView,
@@ -40,6 +41,8 @@ from PyQt6.QtWidgets import (
     QMessageBox,
     QPushButton,
     QRadioButton,
+    QScrollArea,
+    QSizePolicy,
     QSpinBox,
     QSplitter,
     QStatusBar,
@@ -48,6 +51,7 @@ from PyQt6.QtWidgets import (
     QTabWidget,
     QTextEdit,
     QToolBar,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -571,10 +575,52 @@ class KeyMappingDialog(QDialog):
         return dict(self._draft)
 
 
+class CollapsibleSection(QWidget):
+    """Expand/collapse container with an arrow header button and bordered body frame."""
+
+    def __init__(self, title: str, expanded: bool = True, parent: Optional[QWidget] = None):
+        super().__init__(parent)
+        root = QVBoxLayout(self)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
+
+        self.toggle_btn = QToolButton(self)
+        self.toggle_btn.setObjectName("CollapsibleHeader")
+        self.toggle_btn.setCheckable(True)
+        self.toggle_btn.setChecked(expanded)
+        self.toggle_btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.toggle_btn.setArrowType(Qt.ArrowType.DownArrow if expanded else Qt.ArrowType.RightArrow)
+        self.toggle_btn.setText(title.replace("&", "&&"))
+        self.toggle_btn.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.toggle_btn.toggled.connect(self.set_expanded)
+        root.addWidget(self.toggle_btn)
+
+        self.body = QFrame(self)
+        self.body.setObjectName("CollapsibleBody")
+        self.content_layout = QVBoxLayout(self.body)
+        self.content_layout.setContentsMargins(8, 6, 8, 8)
+        self.content_layout.setSpacing(5)
+        self.body.setVisible(expanded)
+        root.addWidget(self.body)
+
+    def set_expanded(self, expanded: bool) -> None:
+        expanded = bool(expanded)
+        if self.toggle_btn.isChecked() != expanded:
+            self.toggle_btn.blockSignals(True)
+            self.toggle_btn.setChecked(expanded)
+            self.toggle_btn.blockSignals(False)
+        self.toggle_btn.setArrowType(Qt.ArrowType.DownArrow if expanded else Qt.ArrowType.RightArrow)
+        self.body.setVisible(expanded)
+        self.updateGeometry()
+
+    def is_expanded(self) -> bool:
+        return bool(self.toggle_btn.isChecked())
+
+
 class ArcCadMapperWindow(QMainWindow):
     def __init__(self, theme: str = "dark"):
         super().__init__()
-        self.setWindowTitle("Arc CAD Automation Mapper v2.4.0")
+        self.setWindowTitle("Arc CAD Automation Mapper v2.5.0")
         self.resize(1620, 940)
 
         self.theme_mode = "dark" if theme.lower() != "light" else "light"
@@ -848,7 +894,7 @@ class ArcCadMapperWindow(QMainWindow):
         self.tbl_bom.itemChanged.connect(self.on_bom_item_changed)
         bom_lay.addWidget(self.tbl_bom, stretch=3)
 
-        util_grp = QGroupBox("Standard, Survey & Statistics Icons")
+        util_grp = QGroupBox("Standard, Survey && Statistics Icons")
         util_lay = QVBoxLayout(util_grp)
         util_grid_rows = [
             [("HA Panel", "ha_panel"), ("Access Point", "access_point"), ("4\" Screen", "screen_4in"), ("8\" Screen", "screen_8in")],
@@ -868,7 +914,7 @@ class ArcCadMapperWindow(QMainWindow):
             util_lay.addLayout(hl)
         bom_lay.addWidget(util_grp)
 
-        cab_grp = QGroupBox("Cable Routing & Automatic Callouts")
+        cab_grp = QGroupBox("Cable Routing && Automatic Callouts")
         cab_lay = QVBoxLayout(cab_grp)
 
         self.chk_follow_route = QCheckBox("Follow Routing When Dragging Routed Devices")
@@ -974,14 +1020,20 @@ class ArcCadMapperWindow(QMainWindow):
 
         self.left_tabs.addTab(surv_page, "Survey Sheet")
 
-        # Tab 3: Rooms, Exclusions, Detection & CAD Layers
+        # Tab 3: Rooms, Exclusions, Detection & CAD Layers (Scrollable + Collapsible Sections)
+        layer_scroll = QScrollArea()
+        layer_scroll.setWidgetResizable(True)
+        layer_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        layer_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+
         layer_page = QWidget()
         layer_lay = QVBoxLayout(layer_page)
         layer_lay.setContentsMargins(6, 6, 6, 6)
+        layer_lay.setSpacing(6)
 
-        # Manual Room Highlighting group
-        rm_grp = QGroupBox("Highlight & Name Room Boundaries")
-        rm_lay = QVBoxLayout(rm_grp)
+        # Manual Room Highlighting section
+        sec_rooms = CollapsibleSection("Highlight & Name Room Boundaries", expanded=True)
+        rm_lay = sec_rooms.content_layout
         rm_row1 = QHBoxLayout()
         b_rm_rect = QPushButton("Highlight Room (Rect)")
         b_rm_rect.setObjectName("AccentBtn")
@@ -1000,10 +1052,10 @@ class ArcCadMapperWindow(QMainWindow):
         rm_row2.addWidget(b_rm_clr_auto)
         rm_lay.addLayout(rm_row1)
         rm_lay.addLayout(rm_row2)
-        layer_lay.addWidget(rm_grp)
+        layer_lay.addWidget(sec_rooms)
 
-        excl_grp = QGroupBox("Exclusion Areas (Skip Clutter in Detection & PDF)")
-        ex_lay = QVBoxLayout(excl_grp)
+        sec_excl = CollapsibleSection("Exclusion Areas (Skip Clutter in Detection & PDF)", expanded=False)
+        ex_lay = sec_excl.content_layout
         ex_row = QHBoxLayout()
         b_ex_draw = QPushButton("Draw Exclude Area")
         b_ex_draw.setObjectName("DangerBtn")
@@ -1017,10 +1069,10 @@ class ArcCadMapperWindow(QMainWindow):
         self.chk_show_exclusions.toggled.connect(self.on_overlay_toggled)
         ex_lay.addLayout(ex_row)
         ex_lay.addWidget(self.chk_show_exclusions)
-        layer_lay.addWidget(excl_grp)
+        layer_lay.addWidget(sec_excl)
 
-        det_grp = QGroupBox("Auto-Detection (Rooms, Doors, Walls & Complex Outer Wall)")
-        det_lay = QVBoxLayout(det_grp)
+        sec_det = CollapsibleSection("Auto-Detection (Rooms, Doors, Walls & Complex Outer Wall)", expanded=True)
+        det_lay = sec_det.content_layout
         self.chk_show_rooms = QCheckBox("Show Rooms (Auto + Highlighted)")
         self.chk_show_rooms.setChecked(True)
         self.chk_show_rooms.toggled.connect(self.on_overlay_toggled)
@@ -1045,12 +1097,14 @@ class ArcCadMapperWindow(QMainWindow):
         self.spn_door_rmin.setRange(0.0, 50000.0)
         self.spn_door_rmin.setSpecialValueText("Auto")
         self.spn_door_rmin.setValue(0.0)
+        self.spn_door_rmin.setMinimumHeight(24)
         rad_row.addWidget(self.spn_door_rmin)
         rad_row.addWidget(QLabel("-"))
         self.spn_door_rmax = QDoubleSpinBox()
         self.spn_door_rmax.setRange(0.0, 50000.0)
         self.spn_door_rmax.setSpecialValueText("Auto")
         self.spn_door_rmax.setValue(0.0)
+        self.spn_door_rmax.setMinimumHeight(24)
         rad_row.addWidget(self.spn_door_rmax)
 
         wth_row = QHBoxLayout()
@@ -1059,12 +1113,14 @@ class ArcCadMapperWindow(QMainWindow):
         self.spn_wall_tmin.setRange(0.0, 5000.0)
         self.spn_wall_tmin.setSpecialValueText("Auto")
         self.spn_wall_tmin.setValue(0.0)
+        self.spn_wall_tmin.setMinimumHeight(24)
         wth_row.addWidget(self.spn_wall_tmin)
         wth_row.addWidget(QLabel("-"))
         self.spn_wall_tmax = QDoubleSpinBox()
         self.spn_wall_tmax.setRange(0.0, 5000.0)
         self.spn_wall_tmax.setSpecialValueText("Auto")
         self.spn_wall_tmax.setValue(0.0)
+        self.spn_wall_tmax.setMinimumHeight(24)
         wth_row.addWidget(self.spn_wall_tmax)
 
         det_btns = QHBoxLayout()
@@ -1092,10 +1148,10 @@ class ArcCadMapperWindow(QMainWindow):
         det_lay.addLayout(wth_row)
         det_lay.addLayout(det_btns)
         det_lay.addWidget(self.lbl_detect_stats)
-        layer_lay.addWidget(det_grp)
+        layer_lay.addWidget(sec_det)
 
-        lyr_grp = QGroupBox("CAD Layers (Active Floor)")
-        lyr_v = QVBoxLayout(lyr_grp)
+        sec_layers = CollapsibleSection("CAD Layers (Active Floor)", expanded=True)
+        lyr_v = sec_layers.content_layout
 
         self.txt_layer_filter = QLineEdit()
         self.txt_layer_filter.setPlaceholderText("Filter layers (e.g. DOOR, WALL, FURN)...")
@@ -1124,11 +1180,14 @@ class ArcCadMapperWindow(QMainWindow):
         lyr_v.addWidget(b_clutter)
 
         self.lst_layers = QListWidget()
+        self.lst_layers.setMinimumHeight(130)
         self.lst_layers.itemChanged.connect(self.on_layer_item_changed)
         lyr_v.addWidget(self.lst_layers)
-        layer_lay.addWidget(lyr_grp, stretch=1)
+        layer_lay.addWidget(sec_layers)
+        layer_lay.addStretch(1)
 
-        self.left_tabs.addTab(layer_page, "Rooms, Layers & Detection")
+        layer_scroll.setWidget(layer_page)
+        self.left_tabs.addTab(layer_scroll, "Rooms, Layers & Detection")
 
         # ---- CENTER PANEL ----
         self.floor_tabs = QTabWidget()
@@ -1142,7 +1201,7 @@ class ArcCadMapperWindow(QMainWindow):
         r_lay = QVBoxLayout(right_panel)
         r_lay.setContentsMargins(6, 6, 6, 6)
 
-        sym_grp = QGroupBox("Component Sizing & Symbol Engine")
+        sym_grp = QGroupBox("Component Sizing && Symbol Engine")
         sym_form = QFormLayout(sym_grp)
 
         self.cmb_sym_mode = QComboBox()
@@ -2578,7 +2637,7 @@ class ArcCadMapperWindow(QMainWindow):
         if not path:
             return
         payload = {
-            "version": "2.4.0",
+            "version": "2.5.0",
             "metadata": self.meta.__dict__,
             "quote_items": [q.to_dict() for q in self.quote_items],
             "survey_data": self.survey_data.to_dict() if self.survey_data else None,
@@ -2764,7 +2823,7 @@ class ArcCadMapperWindow(QMainWindow):
         QMessageBox.information(
             self,
             "About Arc CAD Automation Mapper",
-            "Arc CAD Automation Mapper v2.4.0\n"
+            "Arc CAD Automation Mapper v2.5.0\n"
             "ArcRobotics Smart-Home & KNX CAD Automation Pipeline\n\n"
             "Supports Quotation PDFs, Survey Sheets, PDF/DXF/DWG floor plans,\n"
             "vector A3/A4 PDF export, 3D white-wall preview, 3D Component Gallery,\n"

@@ -59,7 +59,7 @@ def test_theme_and_version_branding():
     from models import ProjectMetadata
     from theme import build_stylesheet, get_theme
 
-    assert pkg.__version__ == "2.4.0"
+    assert pkg.__version__ == "2.5.0"
     assert pkg.__brand__ == "Arc"
     assert ProjectMetadata().company_name == "Arc"
     dark_qss = build_stylesheet(get_theme("dark"))

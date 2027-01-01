@@ -109,7 +109,9 @@ The exported HTML viewer (`preview_3d.py`) provides two modes from a top-center 
 1. **Floor Plan 3D:** Extruded matte-white walls with doorway cutouts, framed architectural windows (pairing aligned interior curtains and exterior shutters onto one shared window), exterior-mounted shutters facing outward, framed walnut entry doors with smart mortise locks, automatic 3D staircases inside highlighted stair zones, and wall-snapped 3D devices (including Split Unit AC, Amazon Echo Dot, Denon + B&W 5.1 Home Cinema, and micro-perforated ceiling speakers). Includes **Orbit / Pan** toggle (plus Right-click, Middle-click, Shift-drag, and Arrow/WASD panning), **Wall Height** (`2.2m` to `4.5m`), and **Device Scale** (`1.0x` to `3.0x`) sliders.
 2. **3D Component Gallery:** Category-filtered catalog (`Touch Screens`, `KNX Keypads`, `Motors & Shading`, `Sensors & Safety`, `CCTV & Security`, `Audio & AV`, `Panels & Network`, `Entry & Power`) on an interactive turntable plinth with millimeter dimension readouts and panning support.
 
-Rendering uses **Three.js WebGL** (with PBR materials, soft shadows, and procedural `CanvasTexture` screen/keypad/grille/wood/AC faces) when available, and automatically falls back to a built-in zero-dependency **Offline Canvas 3D** multi-part renderer when offline or without WebGL.
+Rendering uses **Three.js WebGL** (loaded via ES module `<script type="importmap">` with PBR materials, soft shadows, floating room-label sprites, and procedural `CanvasTexture` screen/keypad/grille/wood/AC faces) when available, and automatically falls back to a built-in zero-dependency **Offline Canvas 3D** multi-part renderer with backface culling when offline or without WebGL.
+
+In the desktop UI, the **Rooms, Layers & Detection** sidebar tab is wrapped in a scrollable area with individually collapsible sections (`Highlight & Name Room Boundaries`, `Exclusion Areas`, `Auto-Detection`, and `CAD Layers`) so controls remain readable at any window height.
 
 ---
 
