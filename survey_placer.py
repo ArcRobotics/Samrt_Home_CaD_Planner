@@ -270,10 +270,12 @@ def build_zone_choices(
     """Build zone dropdown choices for RoomNameDialog.
 
     When `survey_rooms` is non-empty (Survey Sheet loaded):
-      - Returns ONLY the finite Survey Sheet room list (NO generic presets appended).
+      - Returns ONLY unassigned Survey Sheet zones (NO generic presets, NO assigned names).
       - Tracks multiplicity for duplicate names (e.g. two 'toilet' rows) using remaining assigned counts.
-      - Marks already-assigned entries with '  [assigned]' (except `current_name` when renaming).
-      - Returns `(choices, default_index)` where each choice is `(display_label, raw_name, is_assigned)`.
+      - Deleting a room zone removes it from `assigned_names`, so its name automatically reappears.
+      - When renaming an existing room, callers exclude that room from `assigned_names` so its own
+        name remains selectable as `default_index`.
+      - Returns `([], -1)` when every Survey Sheet zone has been assigned.
 
     When `survey_rooms` is empty:
       - Falls back to `STANDARD_ROOM_PRESETS` as `(name, name, False)`.
@@ -297,32 +299,22 @@ def build_zone_choices(
         if key:
             assigned_counts[key] = assigned_counts.get(key, 0) + 1
 
-    # Track total occurrences so duplicate names can show e.g. 'toilet' -> 'toilet' / 'toilet' clearly
+    # Omit already-assigned zone slots completely; re-add naturally once deleted from floor.rooms
     choices: List[Tuple[str, str, bool]] = []
     cur_low = (current_name or "").strip().lower()
     current_match_idx: Optional[int] = None
-    first_unassigned_idx: Optional[int] = None
 
-    for idx, raw_name in enumerate(cleaned_survey):
+    for raw_name in cleaned_survey:
         key = raw_name.lower()
         rem = assigned_counts.get(key, 0)
-        is_assigned = rem > 0
         if rem > 0:
             assigned_counts[key] = rem - 1
-            display = f"{raw_name}  [assigned]"
-        else:
-            display = raw_name
-            if first_unassigned_idx is None:
-                first_unassigned_idx = idx
+            continue
         if cur_low and key == cur_low and current_match_idx is None:
-            current_match_idx = idx
-        choices.append((display, raw_name, is_assigned))
+            current_match_idx = len(choices)
+        choices.append((raw_name, raw_name, False))
 
-    if current_match_idx is not None:
-        default_idx = current_match_idx
-    elif first_unassigned_idx is not None:
-        default_idx = first_unassigned_idx
-    else:
-        default_idx = 0
+    if not choices:
+        return [], -1
+    default_idx = current_match_idx if current_match_idx is not None else 0
     return choices, default_idx
-

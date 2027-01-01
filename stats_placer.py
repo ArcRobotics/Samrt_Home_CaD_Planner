@@ -508,7 +508,50 @@ def _choose_device_position(
             # Inward vector from wall into room is (-cos, -sin); right-hand offset is (-sin, cos)
             bx = room.x + math.cos(ang) * rw * 0.65 - math.sin(ang) * sym * 0.9
             by = room.y + math.sin(ang) * rh * 0.65 + math.cos(ang) * sym * 0.9
-    elif symbol_key in ("curtain_motor", "shutter_motor", "rollup_motor", "ir_ac_tx"):
+    elif symbol_key == "shutter_motor":
+        snapped_outer = None
+        if floor.walls:
+            from wall_detector import find_nearest_outer_wall_point
+            snapped_outer = find_nearest_outer_wall_point(room.x, room.y, floor.walls, max_dist=max(rw, rh) * 3.0)
+        has_outer = bool(floor.outer_wall_polygon and len(floor.outer_wall_polygon) >= 3)
+        if snapped_outer is not None:
+            ox_w, oy_w = snapped_outer
+            ux_out = ox_w - room.x
+            uy_out = oy_w - room.y
+            dl = math.hypot(ux_out, uy_out)
+            if dl < 1e-4:
+                ux_out, uy_out = ox_w - plan_cx, oy_w - plan_cy
+                dl = math.hypot(ux_out, uy_out) or 1.0
+            ux_out, uy_out = ux_out / dl, uy_out / dl
+            if has_outer and point_in_polygon(ox_w + ux_out * sym * 0.5, oy_w + uy_out * sym * 0.5, floor.outer_wall_polygon):
+                ux_out, uy_out = -ux_out, -uy_out
+            bx = ox_w + ux_out * (sym * 0.65)
+            by = oy_w + uy_out * (sym * 0.65)
+        else:
+            ang = math.atan2(room.y - plan_cy, room.x - plan_cx)
+            ux_out, uy_out = math.cos(ang), math.sin(ang)
+            bx = room.x + ux_out * (rw + sym * 0.65)
+            by = room.y + uy_out * (rh + sym * 0.65)
+
+        min_sep = sym * 1.30
+        tx, ty = -uy_out, ux_out
+        if all(math.hypot(bx - ox, by - oy) >= min_sep for ox, oy in occupied):
+            occupied.append((bx, by))
+            return (bx, by)
+        for step_k in range(1, 14):
+            for sgn in (1.0, -1.0):
+                cx = bx + tx * (step_k * min_sep * 0.85 * sgn)
+                cy = by + ty * (step_k * min_sep * 0.85 * sgn)
+                if has_outer and point_in_polygon(cx, cy, floor.outer_wall_polygon):
+                    continue
+                if any(ez.contains_point(cx, cy, pad=sym * 0.2) for ez in (floor.exclusions or [])):
+                    continue
+                if all(math.hypot(cx - ox, cy - oy) >= min_sep for ox, oy in occupied):
+                    occupied.append((cx, cy))
+                    return (cx, cy)
+        occupied.append((bx, by))
+        return (bx, by)
+    elif symbol_key in ("curtain_motor", "rollup_motor", "ir_ac_tx"):
         snapped_outer = None
         if floor.walls:
             from wall_detector import find_nearest_outer_wall_point

@@ -2,6 +2,25 @@
 
 All notable changes to the **Arc CAD Automation Mapper** (formerly NexGen CAD Automation Mapper) PyQt6 plugin are documented in this file.
 
+## [2.3.0] - 2027-01-01
+### Added
+- **3D Panning (`preview_3d.py`):** Added full panning in both **Three.js WebGL** (`screenSpacePanning = true`, Right-click pan always active, `Orbit`/`Pan` HUD toggle, Arrow/WASD keys) and the **Offline Canvas 3D** fallback (Right/Middle/Shift-drag, HUD `Pan` mode, Arrow/WASD keys), with context menus suppressed cleanly.
+- **Architectural Windows with Same-Window Curtain/Shutter Alignment (`preview_3d.py`):** Every `curtain_motor`, `shutter_motor`, and `rollup_motor` now punches a clean framed window aperture (`0.90m–2.25m`, aluminum frame, mullion, sill ledge, translucent sky-blue glass). When an interior curtain and exterior shutter sit within `1.15m` along the same outer wall, they align automatically to one shared window center.
+- **Wooden Entry Doors & Smart Locks (`components_3d.py`, `preview_3d.py`):** `door_lock` now renders an architectural grooved natural walnut door + framed jamb + dual-sided matte-black SL50 Smart Mortise Lock seated directly inside a punched `0.98m × 2.14m` doorway cutout.
+- **Automatic 3D Staircases (`preview_3d.py`):** Highlighted stair zones (`stair` / `سلم` / `category="stairs"`) automatically generate 3D staircases (U-turn half-landing when wide enough, otherwise 14-riser straight run) with warm oak treads and side handrails.
+- **Updated Real-World 3D Hardware Shapes (`components_3d.py`, `preview_3d.py`):**
+  - `alexa_voice`: Upgraded to **Amazon Echo Dot (5th Gen)** with woven charcoal fabric texture (`echo_mesh`) and vibrant glowing cyan/blue LED base ring.
+  - `ir_ac_tx`: Upgraded from ceiling IR pod to a **Wall-Mounted Split Unit Air Conditioner** (`split_ac_front` with glowing `26` LED digits, chrome trim bar, recessed outlet, and angled deflector flap).
+  - `home_cinema`: Upgraded to a **Denon + B&W 5.1 Home Cinema Setup** (65" alpine sunset TV, walnut console with warm under-glow, Denon AVR, white center channel speaker, white subwoofer, and twin floorstanding tower speakers).
+  - `speaker` / `speaker_standalone`: Upgraded with wide matte-white beveled trim rings, dense micro-perforated acoustic grilles, central brushed silver emblems, and rear mounting baskets.
+- **Dual-Row Toolbar (`main_window.py`):** Split the single overflowing toolbar into two clean rows (`Project & CAD Tools` and `Automation, Export & 3D`) with `addToolBarBreak()`, eliminating the `...` overflow button so `3D View` and `3D Gallery` are always immediately visible.
+- **Window-Wide CAD Keyboard Shortcuts (`canvas_widget.py`, `main_window.py`):** Added `R` (Room Rect), `L` (Room Polyline), `E` (Exclude), `V`/`Esc` (Select), `F` (Fit), `T`/`Shift+R` (Rotate selected), `+`/`-` (Scale selected or ALL floor symbols when none selected), `H` (Hide Dims), `D` (Detect), `3` (3D View), `Ctrl+S`, `Ctrl+O`, and `Ctrl+E`, safely guarded against active text inputs.
+- **Self-Contained v2.3.0 Test Suite (`tests/test_ci_v23.py`):** Covers exterior shutter placement (2D & 3D), shared curtain+shutter window alignment, wooden door cutout & 3D stairs generation, updated `.glb` exports, 3D panning controls, and assigned-zone removal/re-add.
+
+### Fixed
+- **Exterior Shutter Placement (`stats_placer.py`, `preview_3d.py`):** `shutter_motor` now always places strictly **outside** the outer wall perimeter in both 2D placement (skipping interior clamping, stepping tangentially along the exterior for collisions) and 3D rendering (snapping flush to exterior wall face oriented outward).
+- **Assigned Survey Zone Removal (`survey_placer.py`, `canvas_widget.py`):** Assigned Survey Sheet zone names are now completely removed from the `RoomNameDialog` dropdown (preserving multiplicity for duplicates) and automatically reappear only when that room zone is deleted from the floor plan.
+
 ## [2.2.0] - 2027-01-01
 ### Added
 - **Pure-Data 3D Component Shape Library & glTF 2.0 Exporter (`components_3d.py`):**

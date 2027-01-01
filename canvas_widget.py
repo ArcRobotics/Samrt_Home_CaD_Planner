@@ -140,9 +140,18 @@ class RoomNameDialog(QDialog):
         )
 
         lay = QVBoxLayout(self)
+        self._all_assigned = False
         if self._survey_mode:
-            assigned_cnt = sum(1 for _lbl, _raw, is_asg in choices if is_asg)
-            note = QLabel(f"Survey Sheet Zones (finite list — {assigned_cnt}/{len(choices)} assigned)")
+            total_cnt = len([s for s in (extra_suggestions or []) if s and s.strip()])
+            rem_cnt = len(choices)
+            assigned_cnt = max(0, total_cnt - rem_cnt)
+            self._all_assigned = (rem_cnt == 0)
+            note = QLabel(
+                f"Survey Sheet Zones — {rem_cnt} remaining ({assigned_cnt}/{total_cnt} assigned)"
+                if not self._all_assigned
+                else "All Survey Sheet zones have been assigned. Delete a zone on the plan to free its name."
+            )
+            note.setWordWrap(True)
             note.setStyleSheet("font-weight: 600; color: #EB622E; padding-bottom: 4px;")
             lay.addWidget(note)
 
@@ -155,7 +164,9 @@ class RoomNameDialog(QDialog):
             self.cmb_name.setItemData(idx, raw_name)
 
         if self._survey_mode:
-            if 0 <= default_idx < self.cmb_name.count():
+            if self._all_assigned:
+                self.cmb_name.setEnabled(False)
+            elif 0 <= default_idx < self.cmb_name.count():
                 self.cmb_name.setCurrentIndex(default_idx)
         else:
             if default_name:
@@ -182,6 +193,9 @@ class RoomNameDialog(QDialog):
         self.cmb_name.currentTextChanged.connect(lambda _t: self._auto_category(self._current_raw_name()))
 
         btns = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        ok_btn = btns.button(QDialogButtonBox.StandardButton.Ok)
+        if ok_btn is not None and self._all_assigned:
+            ok_btn.setEnabled(False)
         btns.accepted.connect(self.accept)
         btns.rejected.connect(self.reject)
         lay.addWidget(btns)
@@ -553,6 +567,7 @@ class FloorCanvasView(QGraphicsView):
     cursor_moved = pyqtSignal(float, float)
     status_message = pyqtSignal(str)
     ha_panel_placed = pyqtSignal(object)
+    scale_all_requested = pyqtSignal(float)
 
     MODE_SELECT = "select"
     MODE_PLACE_DEVICE = "place_device"
@@ -1630,13 +1645,27 @@ class FloorCanvasView(QGraphicsView):
         if key == Qt.Key.Key_F:
             self.fit_plan()
             return
+        if key == Qt.Key.Key_V and not (event.modifiers() & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.AltModifier)):
+            self.set_mode_select()
+            return
+        if key == Qt.Key.Key_E and not (event.modifiers() & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.AltModifier)):
+            self.set_mode_draw_exclusion()
+            return
+        if key == Qt.Key.Key_L and not (event.modifiers() & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.AltModifier)):
+            self.set_mode_draw_room_poly()
+            return
         if key in (Qt.Key.Key_BracketRight, Qt.Key.Key_Plus, Qt.Key.Key_Equal):
-            if self.scale_selected_items(1.15):
-                return
-        if key in (Qt.Key.Key_BracketLeft, Qt.Key.Key_Minus):
-            if self.scale_selected_items(1.0 / 1.15):
-                return
-        if key == Qt.Key.Key_R:
+            if not self.scale_selected_items(1.15):
+                self.scale_all_requested.emit(1.15)
+            return
+        if key in (Qt.Key.Key_BracketLeft, Qt.Key.Key_Minus, Qt.Key.Key_Underscore):
+            if not self.scale_selected_items(1.0 / 1.15):
+                self.scale_all_requested.emit(1.0 / 1.15)
+            return
+        if key == Qt.Key.Key_R and not (event.modifiers() & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.AltModifier | Qt.KeyboardModifier.ShiftModifier)):
+            self.set_mode_draw_room_rect()
+            return
+        if key == Qt.Key.Key_T or (key == Qt.Key.Key_R and (event.modifiers() & Qt.KeyboardModifier.ShiftModifier)):
             step = 15.0 if (event.modifiers() & Qt.KeyboardModifier.ShiftModifier) else 45.0
             rotated_any = False
             for item in self.scene_obj.selectedItems():

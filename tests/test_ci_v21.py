@@ -26,24 +26,25 @@ def test_build_zone_choices_finite_survey_list():
     survey_rooms = ["Entrance", "Lobby", "Toilet", "Toilet", "Master Bedroom", "Kitchen"]
     choices, def_idx = build_zone_choices(survey_rooms, assigned_names=["Entrance", "Toilet"])
 
-    # Strictly finite: ONLY the survey sheet entries, NO generic presets mixed in!
-    assert len(choices) == len(survey_rooms)
+    # Strictly finite & unassigned only: assigned 'Entrance' and one 'Toilet' removed!
     raws = [raw for _lbl, raw, _asg in choices]
-    assert raws == survey_rooms
+    assert raws == ["Lobby", "Toilet", "Master Bedroom", "Kitchen"]
+    assert "Entrance" not in raws
     assert "Reception" not in raws
     assert "Living Room" not in raws
+    assert def_idx == 0
 
-    # Multiplicity: first 'Toilet' marked assigned, second 'Toilet' stays available!
-    assert choices[0] == ("Entrance  [assigned]", "Entrance", True)
-    assert choices[1] == ("Lobby", "Lobby", False)
-    assert choices[2] == ("Toilet  [assigned]", "Toilet", True)
-    assert choices[3] == ("Toilet", "Toilet", False)
-    # Default index skips already-assigned 'Entrance' and lands on first unassigned ('Lobby')
-    assert def_idx == 1
+    # Deleting 'Entrance' removes it from assigned_names -> automatically reappears!
+    choices_readded, _ = build_zone_choices(survey_rooms, assigned_names=["Toilet"])
+    assert [raw for _lbl, raw, _asg in choices_readded] == ["Entrance", "Lobby", "Toilet", "Master Bedroom", "Kitchen"]
 
-    # When renaming an existing room, default selects its matching entry
+    # When renaming an existing room, caller excludes it so its name stays selectable as default
     choices2, def_idx2 = build_zone_choices(survey_rooms, assigned_names=["Entrance"], current_name="Kitchen")
     assert choices2[def_idx2][1] == "Kitchen"
+
+    # When all Survey Sheet zones are assigned, returns empty list and -1
+    empty_choices, empty_idx = build_zone_choices(survey_rooms, assigned_names=list(survey_rooms))
+    assert empty_choices == [] and empty_idx == -1
 
     # Without a Survey Sheet, falls back to standard presets
     fb, fb_idx = build_zone_choices([], assigned_names=[], current_name="Reception")

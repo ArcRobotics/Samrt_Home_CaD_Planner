@@ -16,8 +16,10 @@ from datetime import datetime
 from typing import Dict, List, Optional, Tuple
 
 from PyQt6.QtCore import Qt, QSize
-from PyQt6.QtGui import QColor, QDoubleValidator
+from PyQt6.QtGui import QColor, QDoubleValidator, QKeyEvent
 from PyQt6.QtWidgets import (
+    QAbstractSpinBox,
+    QApplication,
     QCheckBox,
     QComboBox,
     QDialog,
@@ -415,7 +417,7 @@ class AutoPlacementDialog(QDialog):
 class ArcCadMapperWindow(QMainWindow):
     def __init__(self, theme: str = "dark"):
         super().__init__()
-        self.setWindowTitle("Arc CAD Automation Mapper v2.2.0")
+        self.setWindowTitle("Arc CAD Automation Mapper v2.3.0")
         self.resize(1620, 940)
 
         self.theme_mode = "dark" if theme.lower() != "light" else "light"
@@ -454,15 +456,12 @@ class ArcCadMapperWindow(QMainWindow):
 
     # ------------------------------------------------------------------ UI Setup
     def _build_toolbar(self) -> None:
-        tb = QToolBar("Main Toolbar", self)
-        tb.setMovable(False)
-        tb.setIconSize(QSize(16, 16))
-        self.addToolBar(tb)
-
-        def add_btn(text: str, slot, obj_name: str = "", checkable: bool = False, checked: bool = False) -> QPushButton:
+        def make_btn(tb: QToolBar, text: str, slot, obj_name: str = "", checkable: bool = False, checked: bool = False, tip: str = "") -> QPushButton:
             b = QPushButton(text)
             if obj_name:
                 b.setObjectName(obj_name)
+            if tip:
+                b.setToolTip(tip)
             if checkable:
                 b.setCheckable(True)
                 b.setChecked(checked)
@@ -472,61 +471,74 @@ class ArcCadMapperWindow(QMainWindow):
             tb.addWidget(b)
             return b
 
-        add_btn("Load Survey", self.on_load_survey, obj_name="PrimaryBtn")
-        add_btn("Load Quote", self.on_load_quotation)
-        add_btn("Load Plan", self.on_load_floor_plan)
-        tb.addSeparator()
-        add_btn("+ Floor", self.on_add_floor_dialog)
-        add_btn("Rename", self.on_rename_floor)
-        add_btn("Del Floor", self.on_delete_floor)
-        tb.addSeparator()
-        add_btn("Detect", self.on_run_detectors)
-        add_btn("Room Rect", self.on_draw_room_rect_mode, obj_name="AccentBtn")
-        add_btn("Room Poly", self.on_draw_room_poly_mode, obj_name="AccentBtn")
-        add_btn("Exclude", self.on_draw_exclusion_mode, obj_name="DangerBtn")
-        self.btn_tb_rooms = add_btn("Rooms", self.on_tb_rooms_toggled, checkable=True, checked=True)
-        self.btn_tb_doors = add_btn("Doors", self.on_tb_doors_toggled, checkable=True, checked=True)
-        self.btn_tb_walls = add_btn("Walls", self.on_tb_walls_toggled, checkable=True, checked=True)
-        self.btn_tb_outer = add_btn("Outer Wall", self.on_tb_outer_toggled, checkable=True, checked=True)
-        self.btn_tb_hide_dims = add_btn("Hide Dims", self.on_tb_hide_dims_toggled, checkable=True, checked=False)
-        tb.addSeparator()
-        add_btn("Auto-Place", self.on_auto_place, obj_name="PrimaryBtn")
-        add_btn("Auto-Route", self.on_auto_route_cables)
-        add_btn("Auto Callouts", self.on_auto_place_callouts)
+        # Row 1: Project Files, Floors & CAD Drawing Tools
+        tb_top = QToolBar("Project & CAD Tools", self)
+        tb_top.setMovable(False)
+        tb_top.setIconSize(QSize(16, 16))
+        self.addToolBar(Qt.ToolBarArea.TopToolBarArea, tb_top)
+
+        make_btn(tb_top, "Load Survey", self.on_load_survey, obj_name="PrimaryBtn")
+        make_btn(tb_top, "Load Quote", self.on_load_quotation)
+        make_btn(tb_top, "Load Plan", self.on_load_floor_plan)
+        tb_top.addSeparator()
+        make_btn(tb_top, "+ Floor", self.on_add_floor_dialog)
+        make_btn(tb_top, "Rename", self.on_rename_floor)
+        make_btn(tb_top, "Del Floor", self.on_delete_floor)
+        tb_top.addSeparator()
+        make_btn(tb_top, "Detect", self.on_run_detectors, tip="Run Room / Door / Wall Detection (D)")
+        make_btn(tb_top, "Room Rect", self.on_draw_room_rect_mode, obj_name="AccentBtn", tip="Draw Room Rectangle (R)")
+        make_btn(tb_top, "Room Poly", self.on_draw_room_poly_mode, obj_name="AccentBtn", tip="Draw Room Polyline (L)")
+        make_btn(tb_top, "Exclude", self.on_draw_exclusion_mode, obj_name="DangerBtn", tip="Draw Exclusion Area (E)")
+        self.btn_tb_rooms = make_btn(tb_top, "Rooms", self.on_tb_rooms_toggled, checkable=True, checked=True)
+        self.btn_tb_doors = make_btn(tb_top, "Doors", self.on_tb_doors_toggled, checkable=True, checked=True)
+        self.btn_tb_walls = make_btn(tb_top, "Walls", self.on_tb_walls_toggled, checkable=True, checked=True)
+        self.btn_tb_outer = make_btn(tb_top, "Outer Wall", self.on_tb_outer_toggled, checkable=True, checked=True)
+        self.btn_tb_hide_dims = make_btn(tb_top, "Hide Dims", self.on_tb_hide_dims_toggled, checkable=True, checked=False, tip="Toggle CAD Dimension Visibility (H)")
+
+        # Explicit row break so zero buttons ever collapse into '...' overflow menu
+        self.addToolBarBreak(Qt.ToolBarArea.TopToolBarArea)
+
+        # Row 2: Automation, Sizing, Export & 3D
+        tb_bot = QToolBar("Automation, Export & 3D", self)
+        tb_bot.setMovable(False)
+        tb_bot.setIconSize(QSize(16, 16))
+        self.addToolBar(Qt.ToolBarArea.TopToolBarArea, tb_bot)
+
+        make_btn(tb_bot, "Auto-Place", self.on_auto_place, obj_name="PrimaryBtn")
+        make_btn(tb_bot, "Auto-Route", self.on_auto_route_cables)
+        make_btn(tb_bot, "Auto Callouts", self.on_auto_place_callouts)
         self.chk_tb_follow_route = QCheckBox("Follow Routing")
         self.chk_tb_follow_route.setChecked(True)
         self.chk_tb_follow_route.setToolTip("When checked, dragging a routed device dynamically updates its connected cables")
         self.chk_tb_follow_route.toggled.connect(self.on_follow_routing_toggled)
-        tb.addWidget(self.chk_tb_follow_route)
-        tb.addSeparator()
+        tb_bot.addWidget(self.chk_tb_follow_route)
+        tb_bot.addSeparator()
 
-        # Direct Item Size text box on toolbar
-        tb.addWidget(QLabel(" Size: "))
-        add_btn("-", lambda: self.nudge_symbol_size(0.80))
+        tb_bot.addWidget(QLabel(" Size: "))
+        make_btn(tb_bot, "-", lambda: self.nudge_symbol_size(0.80), tip="Shrink Selected or All Symbols (-)")
         self.txt_tb_sym_size = QLineEdit("18.0")
         self.txt_tb_sym_size.setFixedWidth(56)
         self.txt_tb_sym_size.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.txt_tb_sym_size.setValidator(QDoubleValidator(0.5, 50000.0, 2, self))
         self.txt_tb_sym_size.setToolTip("Type exact item size in CAD units and press Enter")
         self.txt_tb_sym_size.editingFinished.connect(lambda: self._apply_floor_size_text(self.txt_tb_sym_size.text()))
-        tb.addWidget(self.txt_tb_sym_size)
-        add_btn("+", lambda: self.nudge_symbol_size(1.25))
+        tb_bot.addWidget(self.txt_tb_sym_size)
+        make_btn(tb_bot, "+", lambda: self.nudge_symbol_size(1.25), tip="Enlarge Selected or All Symbols (+)")
 
-        add_btn("Select", self.on_select_mode)
-        add_btn("Fit", self.on_fit_view)
-        tb.addSeparator()
-        add_btn("Save", self.on_save_project)
-        add_btn("Open", self.on_open_project)
+        make_btn(tb_bot, "Select", self.on_select_mode, tip="Select Mode (V / Esc)")
+        make_btn(tb_bot, "Fit", self.on_fit_view, tip="Fit Floor Plan to View (F)")
+        tb_bot.addSeparator()
+        make_btn(tb_bot, "Save", self.on_save_project, tip="Save Project (Ctrl+S)")
+        make_btn(tb_bot, "Open", self.on_open_project, tip="Open Project (Ctrl+O)")
         self.cmb_page_size = QComboBox()
         self.cmb_page_size.addItems(["A3", "A4"])
         self.cmb_page_size.setFixedWidth(48)
-        tb.addWidget(self.cmb_page_size)
-        add_btn("Export PDF", self.on_export_active_pdf, obj_name="PrimaryBtn")
-        add_btn("All PDF", self.on_export_all_pdf)
-        add_btn("3D View", self.on_open_3d_preview, obj_name="AccentBtn")
-        btn_gal = add_btn("3D Gallery", self.on_open_3d_gallery)
-        btn_gal.setToolTip("Inspect all 3D smart-home component shapes on an interactive turntable")
-        self.btn_theme = add_btn("Light", self.on_toggle_theme)
+        tb_bot.addWidget(self.cmb_page_size)
+        make_btn(tb_bot, "Export PDF", self.on_export_active_pdf, obj_name="PrimaryBtn", tip="Export Active Floor PDF (Ctrl+E)")
+        make_btn(tb_bot, "All PDF", self.on_export_all_pdf)
+        make_btn(tb_bot, "3D View", self.on_open_3d_preview, obj_name="AccentBtn", tip="Open Interactive 3D White-Wall Preview (3)")
+        make_btn(tb_bot, "3D Gallery", self.on_open_3d_gallery, tip="Inspect all 3D smart-home component shapes on an interactive turntable")
+        self.btn_theme = make_btn(tb_bot, "Light", self.on_toggle_theme)
 
     def _build_main_layout(self) -> None:
         splitter = QSplitter(Qt.Orientation.Horizontal, self)
@@ -1062,6 +1074,7 @@ class ArcCadMapperWindow(QMainWindow):
         view.ha_panel_placed.connect(self.on_ha_panel_placed)
         view.cursor_moved.connect(lambda x, y: self.lbl_coords.setText(f"X: {x:.1f}   Y: {y:.1f}"))
         view.status_message.connect(lambda msg: self.lbl_status.setText(msg))
+        view.scale_all_requested.connect(self.nudge_symbol_size)
 
         self.floor_views[sheet.floor_id] = view
         self.floor_order.append(sheet.floor_id)
@@ -2294,7 +2307,7 @@ class ArcCadMapperWindow(QMainWindow):
         if not path:
             return
         payload = {
-            "version": "2.2.0",
+            "version": "2.3.0",
             "metadata": self.meta.__dict__,
             "quote_items": [q.to_dict() for q in self.quote_items],
             "survey_data": self.survey_data.to_dict() if self.survey_data else None,
@@ -2439,6 +2452,67 @@ class ArcCadMapperWindow(QMainWindow):
             self.lbl_status.setText(f"Opened 3D Component Gallery: {out_path}")
         except Exception as exc:
             QMessageBox.critical(self, "3D Gallery Error", str(exc))
+
+    def _is_text_input_focused(self) -> bool:
+        fw = QApplication.focusWidget()
+        if isinstance(fw, (QLineEdit, QTextEdit, QAbstractSpinBox)):
+            return True
+        if isinstance(fw, QComboBox) and fw.isEditable():
+            return True
+        return False
+
+    def keyPressEvent(self, event: QKeyEvent) -> None:
+        if self._is_text_input_focused():
+            super().keyPressEvent(event)
+            return
+        key = event.key()
+        mods = event.modifiers()
+        ctrl = bool(mods & Qt.KeyboardModifier.ControlModifier)
+        alt = bool(mods & Qt.KeyboardModifier.AltModifier)
+        shift = bool(mods & Qt.KeyboardModifier.ShiftModifier)
+
+        if ctrl and not alt:
+            if key == Qt.Key.Key_S:
+                self.on_save_project()
+                return
+            if key == Qt.Key.Key_O:
+                self.on_open_project()
+                return
+            if key == Qt.Key.Key_E:
+                self.on_export_active_pdf()
+                return
+        if not ctrl and not alt:
+            if key == Qt.Key.Key_R and not shift:
+                self.on_draw_room_rect_mode()
+                return
+            if key == Qt.Key.Key_L and not shift:
+                self.on_draw_room_poly_mode()
+                return
+            if key == Qt.Key.Key_E and not shift:
+                self.on_draw_exclusion_mode()
+                return
+            if key in (Qt.Key.Key_V, Qt.Key.Key_Escape):
+                self.on_select_mode()
+                return
+            if key == Qt.Key.Key_F and not shift:
+                self.on_fit_view()
+                return
+            if key == Qt.Key.Key_H and not shift:
+                self.btn_tb_hide_dims.toggle()
+                return
+            if key == Qt.Key.Key_D and not shift:
+                self.on_run_detectors()
+                return
+            if key == Qt.Key.Key_3 and not shift:
+                self.on_open_3d_preview()
+                return
+            if key in (Qt.Key.Key_Plus, Qt.Key.Key_Equal, Qt.Key.Key_BracketRight):
+                self.nudge_symbol_size(1.15)
+                return
+            if key in (Qt.Key.Key_Minus, Qt.Key.Key_Underscore, Qt.Key.Key_BracketLeft):
+                self.nudge_symbol_size(1.0 / 1.15)
+                return
+        super().keyPressEvent(event)
 
 
 # Backwards-compatibility alias

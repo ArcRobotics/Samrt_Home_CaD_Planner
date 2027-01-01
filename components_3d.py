@@ -462,15 +462,28 @@ COMPONENT_3D_CATALOG: Dict[str, Component3DSpec] = {
     ),
     "ir_ac_tx": Component3DSpec(
         symbol_key="ir_ac_tx",
-        title="KNX AC IR Transmitter / Receiver",
+        title="Split Unit Air Conditioner (KNX AC / IR)",
         category_group="Sensors & Safety",
-        reference_model="Panasonic WRKT26401NC IR",
-        mount="ceiling",
-        default_height_m=2.88,
-        dimensions_m=(0.065, 0.022, 0.065),
+        reference_model="Split AC Indoor Unit + KNX IR",
+        mount="wall",
+        default_height_m=2.35,
+        dimensions_m=(0.840, 0.290, 0.205),
         parts=(
-            Part3D("cylinder", (0.0, -0.006, 0.0), (0.032, 0.012, 0.032), color="#F8FAFC", roughness=0.30, metalness=0.05),
-            Part3D("hemisphere", (0.0, -0.012, 0.0), (0.015, 0.010, 0.015), rot=(math.pi, 0.0, 0.0), color="#111827", roughness=0.08, metalness=0.30),
+            # Wall-mount rear chassis spine
+            Part3D("box", (0.0, 0.015, 0.056), (0.820, 0.250, 0.112), color="#E5E9F0", roughness=0.35, metalness=0.06),
+            # Curved pearl-white main front indoor body
+            Part3D("box", (0.0, 0.025, 0.168), (0.820, 0.205, 0.062), color="#FFFFFF", roughness=0.22, metalness=0.05, texture="split_ac_front"),
+            # Soft rounded upper top edge fairing
+            Part3D("cylinder", (0.0, 0.125, 0.130), (0.028, 0.820, 0.028), rot=(0.0, 0.0, _HALF_PI), color="#F8FAFC", roughness=0.26, metalness=0.04),
+            # Rounded left & right side end-caps
+            Part3D("box", (-0.415, 0.010, 0.105), (0.018, 0.265, 0.185), color="#E2E8F0", roughness=0.32, metalness=0.08),
+            Part3D("box", (0.415, 0.010, 0.105), (0.018, 0.265, 0.185), color="#E2E8F0", roughness=0.32, metalness=0.08),
+            # Horizontal brushed chrome trim bar above outlet
+            Part3D("box", (0.0, -0.080, 0.196), (0.816, 0.010, 0.010), color="#CBD5E1", roughness=0.24, metalness=0.72),
+            # Dark recessed lower air-outlet plenum
+            Part3D("box", (0.0, -0.108, 0.145), (0.760, 0.050, 0.088), color="#1E293B", roughness=0.65, metalness=0.10),
+            # Angled motorized white lower airflow deflector vane
+            Part3D("box", (0.0, -0.132, 0.172), (0.770, 0.010, 0.068), rot=(0.45, 0.0, 0.0), color="#F8FAFC", roughness=0.28, metalness=0.04),
         ),
     ),
     "flood_detector": Component3DSpec(
@@ -618,14 +631,20 @@ COMPONENT_3D_CATALOG: Dict[str, Component3DSpec] = {
         reference_model="Q Acoustics Qi65CB",
         mount="ceiling",
         default_height_m=2.88,
-        dimensions_m=(0.232, 0.022, 0.232),
+        dimensions_m=(0.232, 0.044, 0.232),
         parts=(
-            # Magnetic frameless white circular grille (Ø232 mm)
-            Part3D("cylinder", (0.0, -0.006, 0.0), (0.116, 0.012, 0.116), color="#FAFAFA", roughness=0.45, metalness=0.12, texture="speaker_grille"),
-            # Subtle inner perimeter bezel ring
-            Part3D("ring", (0.0, -0.0115, 0.0), (0.106, 0.0025, 0.0), rot=(_HALF_PI, 0.0, 0.0), color="#CBD5E1", roughness=0.40, metalness=0.25),
-            # Hidden inner woofer cone shadow
-            Part3D("cylinder", (0.0, -0.0122, 0.0), (0.082, 0.002, 0.082), color="#E2E8F0", roughness=0.65, metalness=0.08, texture="speaker_grille"),
+            # Rear acoustic mounting basket & dog-ear clip brackets (visible in gallery)
+            Part3D("cylinder", (0.0, 0.016, 0.0), (0.088, 0.032, 0.082), color="#94A3B8", roughness=0.50, metalness=0.45),
+            Part3D("box", (-0.088, 0.010, 0.0), (0.016, 0.022, 0.018), color="#64748B", roughness=0.45, metalness=0.60),
+            Part3D("box", (0.088, 0.010, 0.0), (0.016, 0.022, 0.018), color="#64748B", roughness=0.45, metalness=0.60),
+            # Wide matte-white beveled circular outer trim flange (Ø232 mm)
+            Part3D("cylinder", (0.0, -0.005, 0.0), (0.116, 0.010, 0.114), color="#FFFFFF", roughness=0.34, metalness=0.04),
+            # Recessed micro-perforated circular acoustic grille
+            Part3D("cylinder", (0.0, -0.0105, 0.0), (0.091, 0.003, 0.091), color="#F8FAFC", roughness=0.45, metalness=0.14, texture="speaker_grille"),
+            # Fine brushed perimeter groove ring
+            Part3D("ring", (0.0, -0.0102, 0.0), (0.092, 0.0020, 0.0), rot=(_HALF_PI, 0.0, 0.0), color="#CBD5E1", roughness=0.38, metalness=0.30),
+            # Small brushed silver center tweeter logo emblem
+            Part3D("cylinder", (0.0, -0.0124, 0.0), (0.0085, 0.002, 0.0085), color="#CBD5E1", roughness=0.22, metalness=0.88),
         ),
     ),
     "speaker_standalone": Component3DSpec(
@@ -635,11 +654,14 @@ COMPONENT_3D_CATALOG: Dict[str, Component3DSpec] = {
         reference_model="SPK-6W Standalone",
         mount="ceiling",
         default_height_m=2.88,
-        dimensions_m=(0.190, 0.022, 0.190),
+        dimensions_m=(0.190, 0.040, 0.190),
         parts=(
-            Part3D("cylinder", (0.0, -0.006, 0.0), (0.095, 0.012, 0.095), color="#FAFAFA", roughness=0.45, metalness=0.10, texture="speaker_grille"),
-            # Subtle violet acoustic accent ring to distinguish standalone from central zones
-            Part3D("ring", (0.0, -0.0115, 0.0), (0.086, 0.0025, 0.0), rot=(_HALF_PI, 0.0, 0.0), color="#C084FC", roughness=0.40, metalness=0.20),
+            Part3D("cylinder", (0.0, 0.014, 0.0), (0.072, 0.028, 0.068), color="#94A3B8", roughness=0.50, metalness=0.45),
+            Part3D("cylinder", (0.0, -0.005, 0.0), (0.095, 0.010, 0.093), color="#FFFFFF", roughness=0.34, metalness=0.04),
+            Part3D("cylinder", (0.0, -0.0105, 0.0), (0.075, 0.003, 0.075), color="#F8FAFC", roughness=0.45, metalness=0.12, texture="speaker_grille"),
+            # Subtle violet acoustic accent ring distinguishing standalone zones
+            Part3D("ring", (0.0, -0.0102, 0.0), (0.076, 0.0022, 0.0), rot=(_HALF_PI, 0.0, 0.0), color="#C084FC", roughness=0.38, metalness=0.25),
+            Part3D("cylinder", (0.0, -0.0124, 0.0), (0.0072, 0.002, 0.0072), color="#CBD5E1", roughness=0.22, metalness=0.88),
         ),
     ),
     "outdoor_speaker": Component3DSpec(
@@ -696,33 +718,63 @@ COMPONENT_3D_CATALOG: Dict[str, Component3DSpec] = {
     ),
     "home_cinema": Component3DSpec(
         symbol_key="home_cinema",
-        title="Home Cinema AV Receiver",
+        title="Home Cinema 5.1 Surround Setup",
         category_group="Audio & AV",
-        reference_model="AV-HC Surround Receiver",
+        reference_model="Denon AVR + B&W 5.1 Cinema Wall",
         mount="panel",
-        default_height_m=0.85,
-        dimensions_m=(0.435, 0.160, 0.340),
+        default_height_m=0.0,
+        dimensions_m=(2.850, 1.850, 0.450),
         parts=(
-            Part3D("box", (0.0, 0.0, 0.170), (0.435, 0.160, 0.340), color="#16191E", roughness=0.44, metalness=0.55),
-            Part3D("box", (0.0, 0.025, 0.342), (0.240, 0.044, 0.004), color="#090C10", roughness=0.08, metalness=0.2, emissive="#38BDF8", emissive_intensity=0.35),
-            Part3D("cylinder", (-0.165, 0.020, 0.350), (0.024, 0.022, 0.024), rot=(_HALF_PI, 0.0, 0.0), color="#334155", roughness=0.28, metalness=0.82),
-            Part3D("cylinder", (0.165, 0.020, 0.350), (0.024, 0.022, 0.024), rot=(_HALF_PI, 0.0, 0.0), color="#334155", roughness=0.28, metalness=0.82),
-            Part3D("box", (0.0, -0.052, 0.341), (0.390, 0.006, 0.004), color="#475569", roughness=0.35, metalness=0.70),
+            # Wall-mounted 65" widescreen cinema TV frame & alpine sunset screen
+            Part3D("box", (0.0, 1.320, 0.025), (1.500, 0.860, 0.032), color="#111318", roughness=0.25, metalness=0.55),
+            Part3D("box", (0.0, 1.320, 0.044), (1.455, 0.818, 0.008), color="#1F2937", roughness=0.10, metalness=0.15, emissive="#334155", emissive_intensity=0.25, texture="cinema_screen"),
+            # Low warm walnut floating media console
+            Part3D("box", (0.0, 0.210, 0.200), (1.480, 0.320, 0.400), color="#6B442A", roughness=0.55, metalness=0.06),
+            # Warm LED under-cabinet ambient glow strip
+            Part3D("box", (0.0, 0.042, 0.240), (1.360, 0.014, 0.020), color="#FFD194", roughness=0.2, metalness=0.0, emissive="#FFAA4C", emissive_intensity=1.25),
+            # Black Denon AVR receiver on left of console
+            Part3D("box", (-0.360, 0.450, 0.200), (0.430, 0.160, 0.340), color="#16191E", roughness=0.40, metalness=0.58),
+            Part3D("box", (-0.360, 0.470, 0.372), (0.240, 0.044, 0.005), color="#090C10", roughness=0.08, metalness=0.20, emissive="#38BDF8", emissive_intensity=0.42),
+            Part3D("cylinder", (-0.525, 0.465, 0.378), (0.024, 0.020, 0.024), rot=(_HALF_PI, 0.0, 0.0), color="#334155", roughness=0.28, metalness=0.82),
+            Part3D("cylinder", (-0.195, 0.465, 0.378), (0.024, 0.020, 0.024), rot=(_HALF_PI, 0.0, 0.0), color="#334155", roughness=0.28, metalness=0.82),
+            # White horizontal center channel speaker (B&W HTM6 S3) on right of console
+            Part3D("box", (0.340, 0.455, 0.220), (0.460, 0.170, 0.240), color="#F8FAFC", roughness=0.35, metalness=0.06),
+            Part3D("box", (0.340, 0.455, 0.342), (0.440, 0.152, 0.008), color="#E2E8F0", roughness=0.40, metalness=0.10, texture="bw_center"),
+            # White cube subwoofer (B&W ASW610) on floor to right of console
+            Part3D("box", (0.940, 0.170, 0.220), (0.340, 0.340, 0.340), color="#F8FAFC", roughness=0.36, metalness=0.06),
+            Part3D("cylinder", (0.940, 0.170, 0.392), (0.125, 0.014, 0.125), rot=(_HALF_PI, 0.0, 0.0), color="#181C22", roughness=0.55, metalness=0.18),
+            Part3D("cylinder", (0.940, 0.170, 0.400), (0.042, 0.008, 0.042), rot=(_HALF_PI, 0.0, 0.0), color="#334155", roughness=0.35, metalness=0.30),
+            # Front Left Tower Speaker (B&W 603 S3)
+            Part3D("box", (-1.120, 0.015, 0.230), (0.280, 0.030, 0.360), color="#E2E8F0", roughness=0.40, metalness=0.25),
+            Part3D("box", (-1.120, 0.550, 0.230), (0.220, 1.040, 0.300), color="#F8FAFC", roughness=0.32, metalness=0.05),
+            Part3D("cylinder", (-1.120, 0.900, 0.382), (0.058, 0.012, 0.058), rot=(_HALF_PI, 0.0, 0.0), color="#CBD5E1", roughness=0.28, metalness=0.55),
+            Part3D("cylinder", (-1.120, 0.700, 0.382), (0.072, 0.012, 0.072), rot=(_HALF_PI, 0.0, 0.0), color="#1E293B", roughness=0.55, metalness=0.18),
+            Part3D("cylinder", (-1.120, 0.480, 0.382), (0.072, 0.012, 0.072), rot=(_HALF_PI, 0.0, 0.0), color="#1E293B", roughness=0.55, metalness=0.18),
+            # Front Right Tower Speaker (B&W 603 S3)
+            Part3D("box", (1.290, 0.015, 0.230), (0.280, 0.030, 0.360), color="#E2E8F0", roughness=0.40, metalness=0.25),
+            Part3D("box", (1.290, 0.550, 0.230), (0.220, 1.040, 0.300), color="#F8FAFC", roughness=0.32, metalness=0.05),
+            Part3D("cylinder", (1.290, 0.900, 0.382), (0.058, 0.012, 0.058), rot=(_HALF_PI, 0.0, 0.0), color="#CBD5E1", roughness=0.28, metalness=0.55),
+            Part3D("cylinder", (1.290, 0.700, 0.382), (0.072, 0.012, 0.072), rot=(_HALF_PI, 0.0, 0.0), color="#1E293B", roughness=0.55, metalness=0.18),
+            Part3D("cylinder", (1.290, 0.480, 0.382), (0.072, 0.012, 0.072), rot=(_HALF_PI, 0.0, 0.0), color="#1E293B", roughness=0.55, metalness=0.18),
         ),
     ),
     "alexa_voice": Component3DSpec(
         symbol_key="alexa_voice",
-        title="Voice Control Hub (Alexa)",
+        title="Amazon Echo Dot (Alexa Voice Control)",
         category_group="Audio & AV",
-        reference_model="ALX-HUB Smart Speaker",
+        reference_model="Amazon Echo Dot (5th Gen)",
         mount="floor",
         default_height_m=1.00,
         dimensions_m=(0.100, 0.089, 0.100),
         parts=(
-            Part3D("cylinder", (0.0, 0.008, 0.0), (0.036, 0.016, 0.034), color="#1E293B", roughness=0.55, metalness=0.15),
-            Part3D("sphere", (0.0, 0.046, 0.0), (0.050, 0.045, 0.050), color="#334155", roughness=0.88, metalness=0.02),
-            # Signature glowing cyan voice ring
-            Part3D("ring", (0.0, 0.013, 0.0), (0.037, 0.0032, 0.0), rot=(_HALF_PI, 0.0, 0.0), color="#22D3EE", roughness=0.15, metalness=0.0, emissive="#06B6D4", emissive_intensity=1.25),
+            # Glossy dark lower tapered base collar
+            Part3D("cylinder", (0.0, 0.008, 0.0), (0.036, 0.016, 0.032), color="#121418", roughness=0.28, metalness=0.28),
+            # Signature vibrant glowing cyan/blue Alexa LED base ring
+            Part3D("ring", (0.0, 0.012, 0.0), (0.037, 0.0036, 0.0), rot=(_HALF_PI, 0.0, 0.0), color="#00B8FF", roughness=0.12, metalness=0.0, emissive="#00A8FF", emissive_intensity=1.6),
+            # Matte dark charcoal woven fabric sphere
+            Part3D("sphere", (0.0, 0.048, 0.0), (0.050, 0.044, 0.050), color="#1F2329", roughness=0.92, metalness=0.02, texture="echo_mesh"),
+            # Subtle crown touch button dots
+            Part3D("cylinder", (0.0, 0.091, 0.0), (0.012, 0.002, 0.012), color="#2D333C", roughness=0.55, metalness=0.10),
         ),
     ),
 
@@ -831,20 +883,35 @@ COMPONENT_3D_CATALOG: Dict[str, Component3DSpec] = {
     ),
     "door_lock": Component3DSpec(
         symbol_key="door_lock",
-        title="Smart Mortise Door Lock",
+        title="Wooden Entry Door + Smart Mortise Lock",
         category_group="Entry & Power",
-        reference_model="SL50 Slim Smart Lock",
+        reference_model="Walnut Panel Door + SL50 Lock",
         mount="wall",
-        default_height_m=1.05,
-        dimensions_m=(0.072, 0.340, 0.065),
+        default_height_m=1.09,
+        dimensions_m=(1.040, 2.180, 0.180),
         parts=(
-            # Slim matte-black mortise body
-            Part3D("box", (0.0, 0.0, 0.014), (0.072, 0.340, 0.028), color="#181A1F", roughness=0.32, metalness=0.62),
-            # Glossy keypad & fingerprint glass panel
-            Part3D("box", (0.0, 0.055, 0.0285), (0.060, 0.185, 0.003), color="#090C10", roughness=0.08, metalness=0.20, texture="lock_keypad"),
-            # Horizontal lever handle spindle & grip
-            Part3D("cylinder", (-0.014, -0.032, 0.044), (0.012, 0.034, 0.012), rot=(_HALF_PI, 0.0, 0.0), color="#2D323A", roughness=0.28, metalness=0.80),
-            Part3D("box", (0.042, -0.032, 0.060), (0.128, 0.020, 0.016), color="#1E2228", roughness=0.26, metalness=0.82),
+            # Outer walnut door jamb/casing (centered at z=0 to wrap cleanly inside wall opening)
+            Part3D("box", (-0.490, 0.0, 0.0), (0.060, 2.180, 0.180), color="#6E4E34", roughness=0.58, metalness=0.04),
+            Part3D("box", (0.490, 0.0, 0.0), (0.060, 2.180, 0.180), color="#6E4E34", roughness=0.58, metalness=0.04),
+            Part3D("box", (0.0, 1.060, 0.0), (1.040, 0.060, 0.180), color="#6E4E34", roughness=0.58, metalness=0.04),
+            # Trim architrave frames front & back
+            Part3D("box", (-0.502, 0.0, 0.092), (0.084, 2.190, 0.016), color="#7A573B", roughness=0.55, metalness=0.04),
+            Part3D("box", (0.502, 0.0, 0.092), (0.084, 2.190, 0.016), color="#7A573B", roughness=0.55, metalness=0.04),
+            Part3D("box", (0.0, 1.068, 0.092), (1.088, 0.072, 0.016), color="#7A573B", roughness=0.55, metalness=0.04),
+            Part3D("box", (-0.502, 0.0, -0.092), (0.084, 2.190, 0.016), color="#7A573B", roughness=0.55, metalness=0.04),
+            Part3D("box", (0.502, 0.0, -0.092), (0.084, 2.190, 0.016), color="#7A573B", roughness=0.55, metalness=0.04),
+            Part3D("box", (0.0, 1.068, -0.092), (1.088, 0.072, 0.016), color="#7A573B", roughness=0.55, metalness=0.04),
+            # Modern grooved natural walnut door leaf (matching reference photo)
+            Part3D("box", (0.0, -0.025, 0.0), (0.920, 2.120, 0.048), color="#9C7653", roughness=0.54, metalness=0.04, texture="wood_door"),
+            # Front SL50 Smart Mortise Lock escutcheon + keypad + lever handle
+            Part3D("box", (0.355, -0.040, 0.036), (0.068, 0.340, 0.024), color="#181A1F", roughness=0.30, metalness=0.65),
+            Part3D("box", (0.355, 0.015, 0.049), (0.056, 0.180, 0.003), color="#090C10", roughness=0.08, metalness=0.20, texture="lock_keypad"),
+            Part3D("cylinder", (0.355, -0.072, 0.062), (0.012, 0.032, 0.012), rot=(_HALF_PI, 0.0, 0.0), color="#2D323A", roughness=0.28, metalness=0.80),
+            Part3D("box", (0.300, -0.072, 0.078), (0.128, 0.020, 0.016), color="#1E2228", roughness=0.26, metalness=0.82),
+            # Rear SL50 Smart Mortise Lock escutcheon + lever handle
+            Part3D("box", (0.355, -0.040, -0.036), (0.068, 0.320, 0.024), color="#181A1F", roughness=0.30, metalness=0.65),
+            Part3D("cylinder", (0.355, -0.072, -0.062), (0.012, 0.032, 0.012), rot=(_HALF_PI, 0.0, 0.0), color="#2D323A", roughness=0.28, metalness=0.80),
+            Part3D("box", (0.300, -0.072, -0.078), (0.128, 0.020, 0.016), color="#1E2228", roughness=0.26, metalness=0.82),
         ),
     ),
     "socket_220v": Component3DSpec(

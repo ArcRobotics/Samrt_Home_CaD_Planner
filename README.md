@@ -106,10 +106,31 @@ Custom artist-made `.glb` overrides placed at `assets/models_3d/<symbol_key>.glb
 
 The exported HTML viewer (`preview_3d.py`) provides two modes from a top-center switcher:
 
-1. **Floor Plan 3D:** Extruded matte-white walls with doorway cutouts and header lintels, tinted zone plates, and wall-snapped 3D devices at real-world mounting heights. Includes **Wall Height** (`2.2m` to `4.5m`) and **Device Scale** (`1.0x` to `3.0x`) sliders, visibility toggles, and a click-to-focus **Inspector Card**.
-2. **3D Component Gallery:** Category-filtered catalog (`Touch Screens`, `KNX Keypads`, `Motors & Shading`, `Sensors & Safety`, `CCTV & Security`, `Audio & AV`, `Panels & Network`, `Entry & Power`) on an interactive turntable plinth with millimeter dimension readouts.
+1. **Floor Plan 3D:** Extruded matte-white walls with doorway cutouts, framed architectural windows (pairing aligned interior curtains and exterior shutters onto one shared window), exterior-mounted shutters facing outward, framed walnut entry doors with smart mortise locks, automatic 3D staircases inside highlighted stair zones, and wall-snapped 3D devices (including Split Unit AC, Amazon Echo Dot, Denon + B&W 5.1 Home Cinema, and micro-perforated ceiling speakers). Includes **Orbit / Pan** toggle (plus Right-click, Middle-click, Shift-drag, and Arrow/WASD panning), **Wall Height** (`2.2m` to `4.5m`), and **Device Scale** (`1.0x` to `3.0x`) sliders.
+2. **3D Component Gallery:** Category-filtered catalog (`Touch Screens`, `KNX Keypads`, `Motors & Shading`, `Sensors & Safety`, `CCTV & Security`, `Audio & AV`, `Panels & Network`, `Entry & Power`) on an interactive turntable plinth with millimeter dimension readouts and panning support.
 
-Rendering uses **Three.js WebGL** (with PBR materials, soft shadows, and procedural `CanvasTexture` screen/keypad/grille faces) when available, and automatically falls back to a built-in zero-dependency **Offline Canvas 3D** multi-part renderer when offline or without WebGL.
+Rendering uses **Three.js WebGL** (with PBR materials, soft shadows, and procedural `CanvasTexture` screen/keypad/grille/wood/AC faces) when available, and automatically falls back to a built-in zero-dependency **Offline Canvas 3D** multi-part renderer when offline or without WebGL.
+
+---
+
+## Keyboard Shortcuts
+
+| Shortcut | Action |
+| :--- | :--- |
+| `R` | Draw Room Rectangle |
+| `L` | Draw Room Polyline |
+| `E` | Draw Exclusion Area |
+| `V` or `Esc` | Select Mode |
+| `F` | Fit Floor Plan to View |
+| `T` or `Shift+R` | Rotate Selected Devices / Callouts |
+| `+` / `=` / `]` | Enlarge Selected Symbols (or All Symbols if none selected) |
+| `-` / `_` / `[` | Shrink Selected Symbols (or All Symbols if none selected) |
+| `H` | Toggle Dimension Visibility |
+| `D` | Run Room / Door / Wall Detection |
+| `3` | Open 3D White-Wall Preview |
+| `Ctrl+S` | Save Project |
+| `Ctrl+O` | Open Project |
+| `Ctrl+E` | Export Active Floor PDF |
 
 ---
 
